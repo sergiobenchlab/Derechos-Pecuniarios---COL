@@ -151,3 +151,31 @@ clase, mediana DP/SNIES, cuántos costos SNIES cambiaron frente a la base y esta
 
 Lectura: un precio DP idéntico a SNIES puede significar que la IES reporta a SNIES el valor de
 su acto o que la base se llenó con SNIES; solo la extracción del acto lo resuelve.
+
+## Extracción de precios (`dpcol extraer`)
+
+Por cada documento válido del año se aplican, en orden, y se consolida un precio por programa:
+
+1. **Tablas** (PDF con capa de texto, pdfplumber) y **XLSX/CSV**: cruce por código SNIES de la fila
+   o por nombre; se descartan columnas de matrícula extraordinaria, descuentos, año anterior,
+   incrementos e inscripción; la columna "2026" tiene prioridad.
+2. **Líneas de texto** (incluye OCR) y **texto con disposición** (tablas sin bordes):
+   - cruce por código SNIES en la línea, nombre exacto, sin prefijo de nivel, sin nivel/modalidad/ciudad
+     ("PREGRADO CICLOS PRESENCIAL … BARRANQUILLA"), prefijo único (nombres truncados) o aproximado único;
+   - unidad por sección ("Valor crédito" / "Valor semestre");
+   - nombres partidos en dos líneas, créditos antes del valor, `$` leído como `5` y espacios del OCR;
+   - valores en miles de pesos;
+   - "valor 2025 · % · valor 2026" → el valor después del %; "valor 2025 · %" sin columna 2026 →
+     se calcula valor × (1 + %);
+   - programa como encabezado y filas por semestre ("I", "II", "I‑IV", también en vertical): se toma
+     la del primer semestre;
+   - columnas separadas (lista de nombres y luego lista de montos) no se emparejan.
+3. **Valor único** por grupo (p. ej. especialidades médico‑quirúrgicas o "todos los programas").
+
+Prioridad al consolidar: código SNIES > nombre exacto > otros; cohorte de estudiantes nuevos
+sobre antiguos; tabla sobre texto. Si un programa recibe valores distintos se marca `CONFLICTO`.
+
+Lo extraído pasa por `normalizar` (con SNIES como referencia de unidad) y se compara con la base
+anterior y con SNIES. **Control de calidad por institución**: si menos del 50 % de lo extraído está
+a ±10 % de SNIES o de la base, la institución queda `REVISAR_EXTRACCION` y no se usa
+automáticamente; sin precios extraídos queda `SIN_EXTRACCION`.

@@ -1,0 +1,148 @@
+"""Corrida de extracción de precios para todas las instituciones de un año.
+
+Para cada institución toma los documentos válidos del año (según la
+validación de documentos), extrae precios (tablas, texto, texto con
+disposición, XLSX/CSV y valores únicos), normaliza a equivalente semestral
+con SNIES como referencia y compara con la base anterior y con SNIES.
+
+Salidas en <salida>/:
+  staging_extraccion_<año>.csv             precios extraídos con trazabilidad
+  extraido_normalizado_<año>.csv           tras dpcol.normalizar
+  comparacion_programas_<año>.csv          por programa: extraído vs base vs SNIES
+  resumen_extraccion_instituciones_<año>.csv  cobertura, coincidencias y CALIDAD_EXTRACCION
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from .desde_ancho import leer_base
+from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas,
+                      extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
+from .io import a_numero, escribir_csv, leer_csv
+from .maestro import cargar_maestro, cargar_periodos
+from .normalizar import normalizar
+
+ESTADOS_USABLES = ["OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE", "SIN_FECHA",
+                   "SIN_ACTO_IDENTIFICADO", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES", "NO_PDF"]
+UMBRAL_CALIDAD = 0.5
+
+
+def _num(v, defecto=0.0) -> float:
+    x = a_numero(pd.Series([v])).iat[0]
+    return defecto if x != x else x
+
+
+def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> list[dict]:
+    f = documentos / doc.RUTA
+    ext = f.suffix.lower()
+    if ext in (".xlsx", ".xls"):
+        return extraer_xlsx(f, cruz)
+    if ext == ".csv":
+        try:
+            return _procesar_tabla(leer_csv(f).values.tolist(), 1, cruz, "csv")
+        except Exception:
+            return []
+    if ext != ".pdf" or not isinstance(doc.SHA256, str):
+        return []
+    pags = (cache / f"{doc.SHA256}.txt").read_text(encoding="utf-8").split("\n\f<<PAGINA>>\n")
+    con_texto = _num(doc.PAGINAS_OCR) < max(_num(doc.PAGINAS, 1), 1) * 0.5  # mayoría de páginas con capa de texto
+    ft = extraer_tablas(f, cruz) if con_texto else []
+    ids = {r["ID_PRGRM"] for r in ft}
+    fl = [r for r in extraer_lineas(pags, cruz) if r["ID_PRGRM"] not in ids]
+    fy = []
+    if con_texto:
+        ids |= {r["ID_PRGRM"] for r in fl}
+        fy = [r for r in extraer_lineas(paginas_layout(f), cruz, metodo="layout") if r["ID_PRGRM"] not in ids]
+    return ft + fl + fy + extraer_valor_unico(pags, cruz)
+
+
+def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Path, panorama_path: Path,
+           salida: Path, log=print) -> pd.DataFrame:
+    documentos = precios / "01_DOCUMENTOS"
+    cache = precios / "03_SALIDAS" / "_texto_documentos"
+    salida.mkdir(parents=True, exist_ok=True)
+    base = leer_base(base_path)
+    maestro, _ = cargar_maestro(base_path)
+    periodos = cargar_periodos()
+    val_dir = precios / "03_SALIDAS" / str(anio)
+    d = pd.read_csv(val_dir / f"validacion_documentos_{anio}.csv", sep=";", encoding="utf-8-sig", dtype=str)
+    vi = pd.read_csv(val_dir / f"validacion_instituciones_{anio}.csv", sep=";", encoding="utf-8-sig", dtype=str)
+    t08 = leer_csv(t08_path)
+    sn = t08[(t08.FUENTE == "SNIES") & (t08.ID_PRD == str(id_prd))]
+    pan = pd.read_csv(panorama_path, sep=";", encoding="utf-8-sig", decimal=",", low_memory=False)
+
+    todas = []
+    for k, v in enumerate(vi.itertuples(), start=1):
+        t0 = time.time()
+        cod = v.CODIGO_INSTITUCION
+        tipo_fuente = v.TIPO_FUENTE if v.ESTADO_INSTITUCION == "COMPLETO" and isinstance(v.TIPO_FUENTE, str) \
+            else "tabla_oficial_sin_acto"
+        cruz = Cruzador(programas_institucion(base, cod))
+        filas = []
+        docs = d[(d.CODIGO_INSTITUCION == cod) & (d.CARPETA_ANIO == str(anio)) & d.ESTADO_DOC.isin(ESTADOS_USABLES)]
+        for x in docs.itertuples():
+            try:
+                fx = extraer_documento(x, documentos, cache, cruz)
+            except Exception as e:  # un documento ilegible no detiene la corrida
+                log(f"   error en {x.ARCHIVO}: {e}")
+                fx = []
+            for r in fx:
+                r["ARCHIVO"] = x.ARCHIVO
+            filas += fx
+        c = consolidar(filas)
+        if not c.empty:
+            st = a_staging(c, base, id_prd)
+            st["TIPO_FUENTE"] = tipo_fuente
+            st["CODIGO_INSTITUCION"] = cod
+            todas.append(st)
+        log(f"[{k}/{len(vi)}] {cod} {str(v.INSTITUCION)[:40]}: {len(c)} programas, {time.time() - t0:.0f}s")
+
+    st = pd.concat(todas, ignore_index=True)
+    escribir_csv(st, salida / f"staging_extraccion_{anio}.csv")
+    ids = set(st.ID_PRGRM.astype(str))
+    nz = normalizar(pd.concat([st, sn[sn.ID_PRGRM.isin(ids)]], ignore_index=True), maestro, periodos)
+    dp = nz[nz.FUENTE == "DERECHOS PECUNIARIOS"].copy()
+    escribir_csv(dp, salida / f"extraido_normalizado_{anio}.csv")
+    dp["ID_PRGRM"] = dp.ID_PRGRM.astype("int64")
+    cols = {"PRC": "PRC_EXTRAIDO", "PRD_PRC": "UNIDAD_EXTRAIDA", "PRC_HMGNZD": "SEM_EXTRAIDO", "ESTADO": "ESTADO_EXTRAIDO"}
+    m = pan.merge(dp[["ID_PRGRM", "PRC", "PRD_PRC", "PRC_HMGNZD", "ESTADO", "CRUCE", "CONFLICTO", "ARCHIVO_FUENTE",
+                      "PAGINA_FUENTE", "TIPO_FUENTE", "TEXTO_FUENTE"]].rename(columns=cols), on="ID_PRGRM", how="left")
+    m["R_EXT_BASE"] = m.SEM_EXTRAIDO / m.DP_SEM
+    m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
+    escribir_csv(m, salida / f"comparacion_programas_{anio}.csv")
+    r = resumen(m)
+    escribir_csv(r, salida / f"resumen_extraccion_instituciones_{anio}.csv")
+    return r
+
+
+def resumen(m: pd.DataFrame) -> pd.DataFrame:
+    act = m[m.ESTADO_PROGRAMA_SNIES.astype(str).str.startswith("Activ")]
+    filas = []
+    for cod, g in act.groupby("CODIGO_PADRE"):
+        e = g[g.SEM_EXTRAIDO.notna()]
+        consist = ((e.R_EXT_SNIES.sub(1).abs() <= 0.10) | (e.R_EXT_BASE.sub(1).abs() <= 0.10)).mean() if len(e) else None
+        filas.append({
+            "CODIGO_INSTITUCION": cod,
+            "INSTITUCION": g.INSTITUCION_SNIES.dropna().mode().iat[0] if g.INSTITUCION_SNIES.notna().any() else "",
+            "TIPO_FUENTE": e.TIPO_FUENTE.dropna().iat[0] if len(e) and e.TIPO_FUENTE.notna().any() else "",
+            "ACTIVOS_SNIES": len(g), "EXTRAIDOS": len(e),
+            "COBERTURA_EXTRACCION": round(len(e) / len(g), 3) if len(g) else None,
+            "COBERTURA_BASE_ANTERIOR": round(g.DP_SEM.notna().mean(), 3),
+            "NUEVOS_VS_BASE": int(e.DP_SEM.isna().sum()),
+            "REEMPLAZA_PROYECCION": int((e.DP_DECIMALES == True).sum()),  # noqa: E712
+            "IGUAL_BASE_1PCT": int((e.R_EXT_BASE.sub(1).abs() <= 0.01).sum()),
+            "DIFIERE_BASE_5PCT": int((e.R_EXT_BASE.sub(1).abs() > 0.05).sum()),
+            "IGUAL_SNIES_1PCT": int((e.R_EXT_SNIES.sub(1).abs() <= 0.01).sum()),
+            "FUERA_SNIES_25PCT": int((e.R_EXT_SNIES.sub(1).abs() > 0.25).sum()),
+            "CONFLICTOS": int(e.CONFLICTO.astype(str).str.lower().eq("true").sum()),
+            "REVISAR_NORMALIZACION": int(e.ESTADO_EXTRAIDO.astype(str).str.startswith(("REVISAR", "ERROR")).sum()),
+            "PCT_CONSISTENTE": round(float(consist), 3) if consist is not None else None,
+        })
+    r = pd.DataFrame(filas).sort_values("ACTIVOS_SNIES", ascending=False)
+    # control de calidad: menos de la mitad consistente con SNIES o la base (±10 %) -> no se usa automáticamente
+    r["CALIDAD_EXTRACCION"] = ["SIN_EXTRACCION" if x == 0 else "REVISAR_EXTRACCION" if (c or 0) < UMBRAL_CALIDAD else "OK"
+                               for x, c in zip(r.EXTRAIDOS, r.PCT_CONSISTENTE)]
+    return r.reset_index(drop=True)

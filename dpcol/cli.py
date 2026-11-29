@@ -107,6 +107,16 @@ def _cmd_panorama_snies(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_extraer(a: argparse.Namespace) -> int:
+    from .extraccion import correr
+
+    precios = Path(a.precios)
+    r = correr(precios, a.anio, a.id_prd, Path(a.base), Path(a.t08), Path(a.panorama), Path(a.salida),
+               log=lambda m: print(m, flush=True))
+    print(r.groupby("CALIDAD_EXTRACCION")[["ACTIVOS_SNIES", "EXTRAIDOS"]].sum().to_string())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpcol", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -154,6 +164,16 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--anio", type=int, required=True)
     ps.add_argument("--salida", required=True)
     ps.set_defaults(func=_cmd_panorama_snies)
+
+    ex = sub.add_parser("extraer", help="Extrae precios de los documentos validados de un año (todas las IES)")
+    ex.add_argument("--precios", required=True, help="Carpeta PRECIOS (con 01_DOCUMENTOS y 03_SALIDAS)")
+    ex.add_argument("--anio", type=int, required=True)
+    ex.add_argument("--id-prd", type=int, required=True, help="ID_PRD del año (2026 = 61)")
+    ex.add_argument("--base", required=True, help="Base ancha (maestro de programas)")
+    ex.add_argument("--t08", required=True, help="T08 con filas SNIES del año (referencia)")
+    ex.add_argument("--panorama", required=True, help="panorama_snies_programas_<año>.csv")
+    ex.add_argument("--salida", required=True)
+    ex.set_defaults(func=_cmd_extraer)
 
     a = ap.parse_args(argv)
     return a.func(a)

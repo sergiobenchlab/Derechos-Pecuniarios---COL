@@ -108,3 +108,70 @@ def test_lineas_codigo_porcentaje_cohorte_y_miles():
     assert escala_documento(salle) == 1000
     g = {r["ID_PRGRM"]: r["PRC"] for r in extraer_lineas(["Valores en miles de pesos\nBiología 8.315"], c)}
     assert g == {33: 8315000}
+
+
+def test_encabezado_con_filas_por_semestre_el_bosque():
+    c = Cruzador([Programa(40, 1, "ESPECIALIZACION EN CARDIOLOGIA"), Programa(41, 2, "ESPECIALIZACION EN PEDIATRIA")])
+    pag = ("Especialización en Cardiología\n"
+           "I      $ 23.995.000    5,40%    $ 25.290.000\n"
+           "II     $ 22.766.000    0,00%    $ 23.995.000\n"
+           "Especialización en Pediatría\n"
+           "I-IV   $ 22.775.000    5,40%    $ 24.005.000\n")
+    f = consolidar(extraer_lineas([pag], c)).set_index("ID_PRGRM")
+    assert f.loc[40, "PRC"] == 25290000 and f.loc[40, "CRUCE"] == "nombre_encabezado"
+    assert f.loc[41, "PRC"] == 24005000
+
+
+def test_prefijos_ciudad_y_nombre_truncado_americana():
+    c = Cruzador([Programa(50, 1, "TECNOLOGIA EN GESTION FINANCIERA", "Barranquilla"),
+                  Programa(51, 2, "ADMINISTRACION DE EMPRESAS", "Barranquilla"),
+                  Programa(52, 3, "PROFESIONAL EN ADMINISTRACION DE NEGOCIOS INTERNACIONALES", "Barranquilla")])
+    pag = ("PREGRADO A DISTANCIA TECNOLOGÍA EN GESTIÓN FINANCIERA BARRANQUILLA $ 2.798.985 5,51% $ 2.953.210\n"
+           "PREGRADO CICLOS PRESENCIAL ADMINISTRACIÓN DE EMPRESAS BARRANQUILLA $ 5.622.696 5,51% $ 5.932.506\n"
+           "PREGRADO CICLOS PRESENCIAL PROFESIONAL EN ADMINISTRACIÓN DE NEGOCIOS BARRANQUILLA $ 5.622.696 5,51% $ 5.932.506\n")
+    f = {r["ID_PRGRM"]: (r["PRC"], r["CRUCE"]) for r in extraer_lineas([pag], c)}
+    assert f[50] == (2953210.0, "nombre_limpio")
+    assert f[51] == (5932506.0, "nombre_limpio")
+    assert f[52] == (5932506.0, "nombre_prefijo")
+
+
+def test_linea_solo_monto_no_se_asigna_al_encabezado():
+    c = Cruzador([Programa(60, 1, "MUSICA"), Programa(61, 2, "PSICOLOGIA")])
+    # columnas separadas: primero los nombres, luego los montos (no se pueden emparejar con seguridad)
+    pag = "Música\nPsicología\n$        25.460.000\n$        26.860.000\n"
+    assert extraer_lineas([pag], c) == []
+    # nombre arriba y valor abajo, alternados: sí se emparejan
+    pag2 = "Música\n$ 26.860.000\nPsicología\n$ 26.860.000\n"
+    assert {r["ID_PRGRM"] for r in extraer_lineas([pag2], c)} == {60, 61}
+
+
+def test_formato_vertical_fucs():
+    c = Cruzador([Programa(70, 1, "ESPECIALIZACION EN MEDICINA CRITICA Y CUIDADO INTENSIVO"), Programa(71, 2, "MEDICINA")])
+    pag = ("Facultad de Medicina\n• Especialización en Medicina Crítica y Cuidado Intensivo\nsemestre\n2026-1\n2026-2\n"
+           "i\n$ 27.376.000\n$ 27.376.000\nii\n$ 27.376.000\n$ 27.376.000\n")
+    f = consolidar(extraer_lineas([pag], c)).set_index("ID_PRGRM")
+    assert f.loc[70, "PRC"] == 27376000 and 71 not in f.index
+
+
+def test_valor_anterior_mas_incremento_y_espacio_ocr():
+    c = Cruzador([Programa(80, 1, "COMUNICACION SOCIAL"), Programa(81, 2, "DERECHO")])
+    pag = "COMUNICACIÓN SOCIAL | $ 7.951.400 | 5,51%\nDERECHO | $ 5 .351.100 | 5,5%\n"
+    f = {r["ID_PRGRM"]: r["PRC"] for r in extraer_lineas([pag], c)}
+    assert f[80] == 8389500 and f[81] == 5645400
+    assert montos("$ 5 .351.100") == [5351100.0]
+
+
+def test_resumen_control_de_calidad():
+    import pandas as pd
+    from dpcol.extraccion import resumen
+    m = pd.DataFrame({
+        "CODIGO_PADRE": [1, 1, 2, 2, 3], "INSTITUCION_SNIES": ["A", "A", "B", "B", "C"],
+        "ESTADO_PROGRAMA_SNIES": ["Activo"] * 5, "SEM_EXTRAIDO": [10.0, 10.0, 10.0, 10.0, None],
+        "DP_SEM": [10.0, 10.0, 20.0, 20.0, 5.0], "COSTO_SNIES_SEM": [10.0, 10.0, 30.0, 30.0, 5.0],
+        "DP_DECIMALES": [False] * 5, "CONFLICTO": ["False"] * 5, "ESTADO_EXTRAIDO": ["OK"] * 5,
+        "TIPO_FUENTE": ["acto"] * 5,
+    })
+    m["R_EXT_BASE"] = m.SEM_EXTRAIDO / m.DP_SEM
+    m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
+    r = resumen(m).set_index("CODIGO_INSTITUCION")["CALIDAD_EXTRACCION"].to_dict()
+    assert r == {1: "OK", 2: "REVISAR_EXTRACCION", 3: "SIN_EXTRACCION"}
