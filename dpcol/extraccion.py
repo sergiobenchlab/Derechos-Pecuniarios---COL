@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .adaptadores import ADAPTADORES
 from .desde_ancho import leer_base
 from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas,
                       extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
@@ -83,9 +84,12 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
         cruz = Cruzador(programas_institucion(base, cod))
         filas = []
         docs = d[(d.CODIGO_INSTITUCION == cod) & (d.CARPETA_ANIO == str(anio)) & d.ESTADO_DOC.isin(ESTADOS_USABLES)]
+        adaptador = ADAPTADORES.get(str(cod))
         for x in docs.itertuples():
             try:
                 fx = extraer_documento(x, documentos, cache, cruz)
+                if adaptador and str(x.ARCHIVO).lower().endswith(".pdf"):
+                    fx = adaptador(documentos / x.RUTA, cruz) + fx
             except Exception as e:  # un documento ilegible no detiene la corrida
                 log(f"   error en {x.ARCHIVO}: {e}")
                 fx = []

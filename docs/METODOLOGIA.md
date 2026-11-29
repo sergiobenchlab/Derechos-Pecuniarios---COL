@@ -179,3 +179,17 @@ Lo extraído pasa por `normalizar` (con SNIES como referencia de unidad) y se co
 anterior y con SNIES. **Control de calidad por institución**: si menos del 50 % de lo extraído está
 a ±10 % de SNIES o de la base, la institución queda `REVISAR_EXTRACCION` y no se usa
 automáticamente; sin precios extraídos queda `SIN_EXTRACCION`.
+
+### Adaptadores por institución (`dpcol/adaptadores.py`)
+
+Para formatos que la extracción genérica no lee bien. Sus precios tienen prioridad máxima al
+consolidar y quedan con `CRUCE = adaptador_*`.
+
+| Código | Institución | Regla |
+|---|---|---|
+| 1706 | Externado | Tabla de 17 columnas por programa (código SNIES); matrícula 2026 de admitidos (col. 12) en miles: semestre 1 en posgrado, primera fila del bloque (cohorte más reciente) en pregrado |
+| 1818 | UCC | Una resolución por campus con tablas en imagen dentro de páginas con texto → OCR forzado; valor del crédito para estudiantes nuevos (primera columna; 0 = no abre cohorte); cruce restringido al campus del archivo |
+| 4813 | CUN | Ciclos propedéuticos (TÉCNICO / TECNOLÓGICO / PROFESIONAL) con columnas NUEVOS/ANTIGUOS; cada ciclo se asigna al programa del nivel correspondiente |
+
+Casos sin adaptador por ser de unidad y no de extracción: Sergio Arboleda (valor por crédito de
+especializaciones; SNIES y la base registran el valor anual como si fuera semestral).

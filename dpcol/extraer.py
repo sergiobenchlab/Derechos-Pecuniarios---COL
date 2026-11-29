@@ -33,7 +33,7 @@ _STOP = {"programa", "de", "del", "la", "las", "los", "el", "en", "y", "e", "a",
 _RUIDO_FIJO = {"pregrado", "posgrado", "postgrado", "ciclos", "ciclo", "propedeutico", "propedeuticos", "tradicional",
                "dual", "nocturna", "diurna", "jornada", "sede", "seccional", "bogota", "d", "c", "dc", "nivel",
                "formacion", "metodologia"}
-_NIVELES = re.compile(r"^(especializacion|maestria|doctorado|tecnologia|tecnico profesional|licenciatura)( en)? ")
+_NIVELES = re.compile(r"^(especializacion|maestria|doctorado|tecnologia|tecnico profesional|tecnico|licenciatura)( en)? ")
 
 
 def plano(t) -> str:
@@ -447,7 +447,8 @@ def consolidar(filas: list[dict]) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(filas)
     prio = {"codigo_snies": 0, "codigo_snies_linea": 0, "nombre_encabezado": 1}
-    df["_p"] = df["CRUCE"].map(lambda c: prio.get(c, 3 if c.startswith("valor_unico") else
+    df["_p"] = df["CRUCE"].map(lambda c: prio.get(c, 0 if c.startswith("adaptador") else
+                                         3 if c.startswith("valor_unico") else
                                          1 if "exacto" in c and "multiple" not in c else 2))
     df["_m"] = (~df["METODO"].isin(["tabla", "xlsx"])).astype(int)
     coh = df["COHORTE"] if "COHORTE" in df else pd.Series("", index=df.index)
