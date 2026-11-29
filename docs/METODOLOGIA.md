@@ -180,6 +180,15 @@ anterior y con SNIES. **Control de calidad por institución**: si menos del 50 %
 a ±10 % de SNIES o de la base, la institución queda `REVISAR_EXTRACCION` y no se usa
 automáticamente; sin precios extraídos queda `SIN_EXTRACCION`.
 
+**Costo SNIES anual en posgrados por crédito (`SNIES_ANUAL`).** Algunas IES reportan a SNIES el
+valor de un año académico aunque el programa declare periodicidad semestral: en especializaciones
+de dos semestres, crédito × créditos del programa = costo SNIES; en maestrías de cuatro semestres,
+crédito × créditos = 2 × costo SNIES. El precio extraído por crédito (crédito × créditos ÷ períodos)
+es el semestral correcto y se conserva como `PRC_HMGNZD`. Cuando la unidad extraída es `Credito` y
+el semestral extraído está a ±2 % de la mitad del costo SNIES, la fila se marca `SNIES_ANUAL` y
+cuenta como consistente en el control de calidad. Si la base anterior copió el costo SNIES, ese
+valor queda duplicado y debe reemplazarse por el extraído.
+
 ### Adaptadores por institución (`dpcol/adaptadores.py`)
 
 Para formatos que la extracción genérica no lee bien. Sus precios tienen prioridad máxima al

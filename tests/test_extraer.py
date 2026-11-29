@@ -175,3 +175,20 @@ def test_resumen_control_de_calidad():
     m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
     r = resumen(m).set_index("CODIGO_INSTITUCION")["CALIDAD_EXTRACCION"].to_dict()
     assert r == {1: "OK", 2: "REVISAR_EXTRACCION", 3: "SIN_EXTRACCION"}
+
+
+def test_snies_anual_cuenta_como_consistente():
+    import pandas as pd
+    from dpcol.extraccion import resumen
+    # Sergio Arboleda: crédito 865.233 × 12 créditos/semestre = 10,38 M; SNIES reporta 20,77 M (año)
+    m = pd.DataFrame({
+        "CODIGO_PADRE": [1728, 1728], "INSTITUCION_SNIES": ["SA", "SA"], "ESTADO_PROGRAMA_SNIES": ["Activo"] * 2,
+        "SEM_EXTRAIDO": [10382796.0, 10382800.0], "DP_SEM": [20765583.0, 20765583.0],
+        "COSTO_SNIES_SEM": [20765600.0, 20765600.0], "UNIDAD_EXTRAIDA": ["Credito", "Semestral"],
+        "DP_DECIMALES": [False] * 2, "CONFLICTO": ["False"] * 2, "ESTADO_EXTRAIDO": ["OK"] * 2, "TIPO_FUENTE": ["acto"] * 2,
+    })
+    m["R_EXT_BASE"] = m.SEM_EXTRAIDO / m.DP_SEM
+    m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
+    r = resumen(m).iloc[0]
+    assert r.SNIES_ANUAL == 1          # solo el de unidad crédito
+    assert r.PCT_CONSISTENTE == 0.5

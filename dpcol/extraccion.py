@@ -116,18 +116,34 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
                       "PAGINA_FUENTE", "TIPO_FUENTE", "TEXTO_FUENTE"]].rename(columns=cols), on="ID_PRGRM", how="left")
     m["R_EXT_BASE"] = m.SEM_EXTRAIDO / m.DP_SEM
     m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
+    m["SNIES_ANUAL"] = marcar_snies_anual(m)
     escribir_csv(m, salida / f"comparacion_programas_{anio}.csv")
     r = resumen(m)
     escribir_csv(r, salida / f"resumen_extraccion_instituciones_{anio}.csv")
     return r
 
 
+def marcar_snies_anual(m: pd.DataFrame, tol: float = 0.02) -> pd.Series:
+    """Precio extraído por crédito cuyo equivalente semestral es la mitad del costo SNIES.
+
+    Caso Sergio Arboleda: crédito × créditos del programa = costo SNIES en especializaciones
+    de dos semestres, y = 2 × costo SNIES en maestrías de cuatro: la IES reporta a SNIES el
+    valor de un año académico aunque declare periodicidad semestral. El valor semestral
+    extraído es el correcto para PRC_HMGNZD; la base anterior (copiada de SNIES) queda duplicada.
+    """
+    unidad = m.get("UNIDAD_EXTRAIDA", pd.Series("", index=m.index)).astype(str)
+    return (unidad == "Credito") & (m.R_EXT_SNIES.sub(0.5).abs() <= tol)
+
+
 def resumen(m: pd.DataFrame) -> pd.DataFrame:
+    if "SNIES_ANUAL" not in m:
+        m = m.assign(SNIES_ANUAL=marcar_snies_anual(m))
     act = m[m.ESTADO_PROGRAMA_SNIES.astype(str).str.startswith("Activ")]
     filas = []
     for cod, g in act.groupby("CODIGO_PADRE"):
         e = g[g.SEM_EXTRAIDO.notna()]
-        consist = ((e.R_EXT_SNIES.sub(1).abs() <= 0.10) | (e.R_EXT_BASE.sub(1).abs() <= 0.10)).mean() if len(e) else None
+        anual = e.SNIES_ANUAL.astype(bool)
+        consist = ((e.R_EXT_SNIES.sub(1).abs() <= 0.10) | (e.R_EXT_BASE.sub(1).abs() <= 0.10) | anual).mean() if len(e) else None
         filas.append({
             "CODIGO_INSTITUCION": cod,
             "INSTITUCION": g.INSTITUCION_SNIES.dropna().mode().iat[0] if g.INSTITUCION_SNIES.notna().any() else "",
@@ -143,6 +159,7 @@ def resumen(m: pd.DataFrame) -> pd.DataFrame:
             "FUERA_SNIES_25PCT": int((e.R_EXT_SNIES.sub(1).abs() > 0.25).sum()),
             "CONFLICTOS": int(e.CONFLICTO.astype(str).str.lower().eq("true").sum()),
             "REVISAR_NORMALIZACION": int(e.ESTADO_EXTRAIDO.astype(str).str.startswith(("REVISAR", "ERROR")).sum()),
+            "SNIES_ANUAL": int(anual.sum()) if len(e) else 0,
             "PCT_CONSISTENTE": round(float(consist), 3) if consist is not None else None,
         })
     r = pd.DataFrame(filas).sort_values("ACTIVOS_SNIES", ascending=False)
