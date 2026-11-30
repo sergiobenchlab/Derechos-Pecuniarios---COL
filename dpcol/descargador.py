@@ -112,7 +112,7 @@ def puntaje(url: str, texto: str, anio: int) -> int:
         s -= 2  # documento del año anterior (puede ser el acto que rige; puntúa bajo, no se descarta)
     elif re.search(r"\b20[012]\d\b", t):
         s -= 4  # acto de años anteriores
-    if re.search(r"colegio|jardin|bachillerato|preescolar", t):
+    if re.search(r"colegio|jardin|bachillerato|preescolar|pensiones|costos educativos", t):
         s -= 4  # tarifas de colegios o jardines de la misma entidad, no de educación superior
     if re.search(r"reglamento|calendario|politica|estatuto|informe|egresad|beca|convocatoria|grado ", t):
         s -= 3

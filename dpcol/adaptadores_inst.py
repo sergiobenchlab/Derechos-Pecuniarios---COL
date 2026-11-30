@@ -566,9 +566,147 @@ def medellin(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     return filas
 
 
+# ------------------------------------------------------------- 1710 UPB (seccionales)
+
+_RE_SNIES_BLOQUE = re.compile(r"\(\s*SNIES\s*(\d{3,6})\s*\)", re.I)
+
+
+def upb(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> list[dict]:
+    """Resoluciones rectorales de seccional (p. ej. Montería): bloques "PROGRAMA (SNIES nnnn)" seguidos de
+    una tabla con la matrícula semestral promedio y el valor del crédito; primero estudiantes continuos
+    (categorías A/B/C) y luego NUEVOS (tasa única). Se toma la primera matrícula ≥ 1 M de cada bloque
+    (la tabla siguiente con descuento no se usa), con cohorte según la sección. Las circulares de
+    tarifas provisionales no se usan (las reemplaza la tarifa oficial)."""
+    from .extraer import paginas_layout
+
+    if Path(ruta).suffix.lower() != ".pdf":
+        return []
+    textos = paginas_layout(ruta)
+    if "tarifas provisionales" in plano(" ".join(textos[:1])):
+        return []
+    filas = []
+    cohorte, actual = "", None
+    for npag, txt in enumerate(textos, start=1):
+        for linea in txt.splitlines():
+            pl = plano(linea)
+            if "alumnos nuevos" in pl:
+                cohorte = "nuevos"
+            elif "alumnos continuos" in pl or "continuos y reintegros" in pl:
+                cohorte = "antiguos"
+            m = _RE_SNIES_BLOQUE.search(linea)
+            if m:
+                actual = cruz.por_snies.get(int(m.group(1)))
+                continue
+            if actual is None:
+                continue
+            vals = dinero(linea, minimo=1_000_000, maximo=60_000_000)
+            if vals:
+                filas.append(_fila(actual, vals[0], "Semestral", npag, f"adaptador_upb_snies_{cohorte or 'sin_cohorte'}",
+                                   linea.strip(), cohorte=cohorte))
+                actual = None
+    return filas
+
+
+# ----------------------------------------------------- 1830 Autónoma de Occidente
+
+def _plano_ocr(t: str) -> str:
+    """Nombre en minúsculas sin tildes, con confusiones típicas de OCR ("N4", "t'4", "¡4" -> m)."""
+    t = re.sub(r"[NnTtIl¡'’]{0,2}4|tvl|I\\4|l\\4", "M", str(t or ""))
+    return plano(t)
+
+
+def _cruce_difuso(cruz: Cruzador, nombre: str, candidatos: list[Programa], umbral: float = 0.82) -> list[Programa]:
+    from difflib import SequenceMatcher
+
+    k = re.sub(r"\b(?:especializacion|maestria|doctorado|tecnologia) (?:en )?", "", _plano_ocr(nombre))
+    if len(k) < 4:
+        return []
+    puntos = sorted(((SequenceMatcher(None, k, re.sub(r"\b(?:especializacion|maestria|doctorado|tecnologia) (?:en )?",
+                                                       "", plano(p.nombre))).ratio(), p) for p in candidatos),
+                    key=lambda x: -x[0])
+    if not puntos or puntos[0][0] < umbral:
+        return []
+    mejor = puntos[0][0]
+    return [p for r, p in puntos if r >= mejor - 0.005 and r >= umbral] if len(puntos) == 1 or puntos[1][0] < mejor - 0.04 \
+        else [p for r, p in puntos if r == mejor]
+
+
+_ART_UAO_OMITIR = {"5", "6", "9", "12", "21", "22"}   # antiguos (hasta 2017), excesos de créditos, reglas
+
+
+def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
+    """Resolución del Consejo Superior por artículos: 2 (nuevos, diurno presencial), 4 (nuevos, nocturno;
+    respaldo), 7 contaduría (nuevos), 8 crédito modalidad híbrida, 10/13 virtual (total | semestre |
+    crédito -> semestre), 11 tecnológico presencial/híbrido (valor único en el texto), 14-19 posgrado
+    (semestral o por crédito). Artículos de estudiantes antiguos y de excesos de créditos se omiten."""
+    from .extraer import paginas_layout
+
+    if Path(ruta).suffix.lower() != ".pdf":
+        return []
+    textos = paginas_layout(ruta)
+    if "matricula" not in plano(" ".join(textos[:1])):
+        return []
+    filas = []
+    art, credito_seccion = "", False
+    for npag, txt in enumerate(textos, start=1):
+        for linea in txt.splitlines():
+            pl = _plano_ocr(linea)
+            ma = re.match(r"^\W*(?:a\w{0,3}culo|articulo|arucul\w*)\s*(\d{1,2})", pl) or \
+                re.match(r"^\W*\w{1,4}culo\s+(\d{1,2})", pl)
+            if ma:
+                art, credito_seccion = ma.group(1), False
+                if art == "11":   # tecnológico presencial e híbrido: valor único en el texto
+                    seg = " ".join(txt.splitlines())
+                    mv = re.search(r"fijar el valor de \$\s*([\d.,\s]+?),oo", seg, flags=re.I)
+                    v = dinero(mv.group(1).replace(" ", "."), minimo=1_000_000) if mv else []
+                    if v:
+                        for p in cruz.programas:
+                            if _nivel(p) == "tecnologico" and "virtual" not in plano(p.modalidad):
+                                filas.append(_fila(p, v[0], "Semestral", npag, "adaptador_uao_tecnologico_valor_unico",
+                                                   mv.group(0)))
+                continue
+            if art in _ART_UAO_OMITIR or not art:
+                continue
+            if re.search(r"valor (?:de un |del? )?cr[eé]?d", pl) and "total" not in pl and "semestre" not in pl:
+                credito_seccion = True
+            vals = dinero(linea.replace("s", "5").replace("B.", "8.").replace("t.", "7."), minimo=100_000)
+            vals = [v for v in vals if v < 120_000_000]
+            if not vals:
+                continue
+            cuerpo = re.split(r"\s{2,}[$sgdq(4*]?\s*\d|\s\$\s", linea.strip(), maxsplit=1)[0]
+            modal = "virtual" if re.search(r"virtu", pl) else "hibrida" if re.search(r"h[ií]brid", pl) else "presencial"
+            nombre = re.sub(r"\((?:modalidad|presencial)[^)]*\)?|\b(?:presenci\w*|virtu\w*|h[ií]brid\w*|viltua)\b", " ",
+                            cuerpo, flags=re.I).strip(" -|.")
+            if len(nombre) < 4:
+                continue
+            nivel = ("especializacion" if re.search(r"especializ|^e[sd]?[pd]?ec", _plano_ocr(nombre)) or art in {"14", "15", "16"}
+                     else "maestria" if "maestr" in _plano_ocr(nombre) or art in {"17", "18", "19"}
+                     else "tecnologico" if art == "13" else "universitario")
+            if art in {"10", "13", "16", "19"} and len(vals) >= 3:
+                valor, unidad = vals[1], "Semestral"            # total | semestre | crédito
+            elif credito_seccion or art == "8" or (len(vals) == 1 and vals[0] < 2_000_000):
+                valor, unidad = vals[-1], "Credito"
+            else:
+                valor, unidad = vals[0], "Semestral"
+            if unidad == "Semestral" and valor < 1_000_000:
+                continue
+            cands = [p for p in cruz.programas if _nivel(p) == nivel]
+            if art in {"10", "13", "19"}:
+                cands = [p for p in cands if "virtual" in plano(p.modalidad)] or cands
+            elif modal != "presencial":
+                cands = [p for p in cands if modal[:4] in plano(p.modalidad).replace("í", "i")] or cands
+            if art == "7" and "nuevos" not in pl:
+                continue
+            elegidos = _cruce_difuso(cruz, nombre, cands)
+            coh = "nuevos" if art in {"2", "7"} else ""   # el artículo 4 (nocturno) queda como respaldo
+            for p in elegidos:
+                filas.append(_fila(p, valor, unidad, npag, f"adaptador_uao_art{art}", linea.strip(), cohorte=coh))
+    return filas
+
+
 ADAPTADORES_INST = {
     "2811": escuelaing, "2813": eia, "4702": fessanjose, "4710": tecmd, "2704": cesa, "2712": konrad,
     "2720": juandecastellanos, "2744": cesmag, "2728": areandina, "5802": ecci, "2709": sanmartin,
-    "1825": uam, "1812": medellin,
+    "1825": uam, "1812": medellin, "1710": upb, "1830": uao,
 }
 EXCLUSIVOS = set(ADAPTADORES_INST)
