@@ -32,7 +32,7 @@ def es_desafio(url: str, titulo: str = "", texto: str = "") -> bool:
 class Navegador:
     """Un navegador por corrida (Playwright no es seguro entre hilos: se usa en secuencia)."""
 
-    def __init__(self, agente: str, espera_ms: int = 6000):
+    def __init__(self, agente: str, espera_ms: int = 4000):
         from playwright.sync_api import sync_playwright
 
         self._pw = sync_playwright().start()
@@ -134,7 +134,7 @@ def _recorrer_hijo(urls: list[str], dominio: str, agente: str, max_paginas: int,
     cola_salida.put((salida, estado, vistas))
 
 
-def recorrer_con_navegador(urls: list[str], dominio: str, agente: str, max_paginas: int = 6,
+def recorrer_con_navegador(urls: list[str], dominio: str, agente: str, max_paginas: int = 4,
                            limite_s: int = 150) -> tuple[list[tuple[str, str, str]], str, list[str]]:
     """Recorre en un proceso aparte; si pasa `limite_s` se termina (TIEMPO_AGOTADO) y la corrida sigue."""
     import multiprocessing as mp
