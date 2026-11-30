@@ -221,6 +221,8 @@ separadores de OCR ("10.144,100", "16 580 000", "4'370.822").
 | 2709 | San Martín | Solo artículos de matrícula: presencial por sede (encabezado "SEDE X") y a distancia por programa y ciudad |
 | 1825 | Autónoma de Manizales | Tabla sin acto (OCR por renglón); cruce por código SNIES; valor de jornada diurna |
 | 1812 | Medellín | Pregrado: promedio de las escalas socioeconómicas de la facultad (criterio de la base), solo con ≥ 5 escalas legibles. Posgrado: valor del crédito por nivel y área de conocimiento |
+| 1710 | UPB (seccionales) | Resolución rectoral por seccional: bloques "PROGRAMA (SNIES nnnn)" con matrícula semestral promedio y valor del crédito; cruce exacto por código SNIES; cohorte según la sección (continuos o NUEVOS); se toma la matrícula (mayor valor del renglón) de la primera tabla del bloque. Las circulares de tarifas provisionales no se usan |
+| 1830 | Autónoma de Occidente | Resolución por artículos: nuevos diurno (art. 2) con nocturno de respaldo (art. 4); antiguos hasta 2017 y excesos de créditos se omiten; virtual con columnas total/semestre/crédito → semestre; tecnológico presencial con valor único del texto; posgrado semestral o por crédito. Números de artículo leídos por OCR en orden creciente; nombres con ruido de OCR cruzados por similitud dentro del nivel y la modalidad |
 
 Casos sin adaptador por ser de unidad y no de extracción: Sergio Arboleda (valor por crédito de
 especializaciones; SNIES y la base registran el valor anual como si fuera semestral).
