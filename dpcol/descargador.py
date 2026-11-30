@@ -106,6 +106,10 @@ def puntaje(url: str, texto: str, anio: int) -> int:
         s += 3
     elif str(anio - 1) in t:
         s -= 2  # documento del año anterior (puede ser el acto que rige; puntúa bajo, no se descarta)
+    elif re.search(r"\b20[012]\d\b", t):
+        s -= 4  # acto de años anteriores
+    if re.search(r"colegio|jardin|bachillerato|preescolar", t):
+        s -= 4  # tarifas de colegios o jardines de la misma entidad, no de educación superior
     if re.search(r"reglamento|calendario|politica|estatuto|informe|egresad|beca|convocatoria|grado ", t):
         s -= 3
     return s
@@ -208,7 +212,7 @@ def _wordpress_medios(cli: Cliente, raiz: str, anio: int) -> list[tuple[str, str
         except Exception:
             datos = []
         for x in datos:
-            if isinstance(x, dict) and x.get("source_url"):
+            if isinstance(x, dict) and x.get("source_url") and urlparse(x["source_url"]).path.lower().endswith(EXT_DOC):
                 titulo = (x.get("title") or {}).get("rendered", "") if isinstance(x.get("title"), dict) else ""
                 out.append((x["source_url"], f"{titulo} {x.get('date', '')[:10]}"))
     return out
@@ -383,8 +387,10 @@ def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, 
              log=print) -> pd.DataFrame:
     """Copia a 01_DOCUMENTOS los candidatos validados como documentos de precios del año.
     No sobrescribe: si ya existe un archivo con el mismo contenido se omite."""
-    v = validacion_docs[validacion_docs.ESTADO_DOC.isin(estados_ok)]
-    v = v[pd.to_numeric(v.VIGENCIA_DETECTADA, errors="coerce").fillna(anio).astype(int) == anio]
+    vig = pd.to_numeric(validacion_docs.VIGENCIA_DETECTADA, errors="coerce")
+    # actos válidos del año; tablas oficiales sin acto identificado solo si dicen explícitamente el año
+    v = validacion_docs[(validacion_docs.ESTADO_DOC.isin(estados_ok) & (vig == anio))
+                        | (validacion_docs.ESTADO_DOC.isin(["SIN_ACTO_IDENTIFICADO", "SIN_FECHA"]) & (vig == anio))]
     existentes = {}
     for f in documentos.glob(f"*/{anio}/*"):
         if f.is_file():

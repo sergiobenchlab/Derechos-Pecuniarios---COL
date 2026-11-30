@@ -30,3 +30,23 @@ def test_mismo_sitio():
     assert dz._mismo_sitio("https://portal.ies.edu.co/x", "ies.edu.co")
     assert dz._mismo_sitio("https://www.ies.edu.co/x", "www.ies.edu.co")
     assert not dz._mismo_sitio("https://otraies.edu.co/x", "ies.edu.co")
+
+
+def test_puntaje_penaliza_anios_viejos_y_colegios():
+    assert dz.puntaje("https://x.edu.co/f/acuerdo_02_valores_matriculas_2017.pdf", "", 2027) < dz.UMBRAL
+    assert dz.puntaje("https://x.edu.co/f/consolidado_tarifas_colegio_2027.pdf", "", 2027) < dz.UMBRAL
+
+
+def test_promover_exige_vigencia_explicita(tmp_path):
+    import pandas as pd
+    cand = tmp_path / "cand" / "1-X" / "2027"
+    cand.mkdir(parents=True)
+    for n in ("a.pdf", "b.pdf", "c.pdf"):
+        (cand / n).write_bytes(n.encode())
+    v = pd.DataFrame({"CODIGO_INSTITUCION": ["1"] * 3, "ARCHIVO": ["a.pdf", "b.pdf", "c.pdf"],
+                      "RUTA": ["1-X/2027/a.pdf", "1-X/2027/b.pdf", "1-X/2027/c.pdf"],
+                      "ESTADO_DOC": ["OK", "SIN_ACTO_IDENTIFICADO", "OK"], "VIGENCIA_DETECTADA": [2027, 2027, None]})
+    docs = tmp_path / "docs"
+    (docs / "1-X").mkdir(parents=True)
+    r = dz.promover(v, tmp_path / "cand", docs, 2027, log=lambda m: None)
+    assert sorted(r[r.ESTADO_PROMOCION == "PROMOVIDO"].ARCHIVO) == ["a.pdf", "b.pdf"]
