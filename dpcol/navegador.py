@@ -125,7 +125,8 @@ def _recorrer_hijo(urls: list[str], dominio: str, agente: str, max_paginas: int,
             for h, t in enl:
                 salida.append((h, t, u))
                 host = urlparse(h).netloc.lower().removeprefix("www.")
-                if (host == d or host.endswith("." + d)) and re.search(
+                es_doc = re.search(r"\.(?:pdf|xlsx?|docx?)(?:/|$)", urlparse(h).path, re.I)
+                if not es_doc and (host == d or host.endswith("." + d)) and re.search(
                         r"pecuniari|matricula|tarifa|valores", plano(f"{t} {unquote(h)}")) and h not in vistas:
                     cola.append(h)
     finally:
