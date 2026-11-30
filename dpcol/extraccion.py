@@ -68,7 +68,9 @@ def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> lis
 
 
 def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Path, panorama_path: Path,
-           salida: Path, log=print, solo: list[str] | None = None) -> pd.DataFrame:
+           salida: Path, log=print, solo: list[str] | None = None, id_prd_snies: int | None = None) -> pd.DataFrame:
+    """id_prd_snies: periodo cuyo costo SNIES sirve de referencia de unidad (p. ej. 2026 al extraer 2027,
+    cuando aún no hay costos SNIES del año); se re-etiqueta al periodo objetivo."""
     fijar_anio(anio)
     documentos = precios / "01_DOCUMENTOS"
     cache = precios / "03_SALIDAS" / "_texto_documentos"
@@ -80,7 +82,8 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
     d = pd.read_csv(val_dir / f"validacion_documentos_{anio}.csv", sep=";", encoding="utf-8-sig", dtype=str)
     vi = pd.read_csv(val_dir / f"validacion_instituciones_{anio}.csv", sep=";", encoding="utf-8-sig", dtype=str)
     t08 = leer_csv(t08_path)
-    sn = t08[(t08.FUENTE == "SNIES") & (t08.ID_PRD == str(id_prd))]
+    sn = t08[(t08.FUENTE == "SNIES") & (t08.ID_PRD == str(id_prd_snies or id_prd))].copy()
+    sn["ID_PRD"] = str(id_prd)
     pan = pd.read_csv(panorama_path, sep=";", encoding="utf-8-sig", decimal=",", low_memory=False)
 
     todas = []

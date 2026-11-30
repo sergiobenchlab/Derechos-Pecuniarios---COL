@@ -1,81 +1,81 @@
-CODIGO_INSTITUCION;INSTITUCION;DOMINIO;URL_PAGINA;PRIORIDAD;FUENTE_DOMINIO
-1701;PONTIFICIA UNIVERSIDAD JAVERIANA;javeriana.edu.co;https://www.javerianacali.edu.co/institucional/documentos-institucionales/valores-de-matricula;1;MEN datos.gov.co n5yy-8nav
-1703;UNIVERSIDAD INCCA DE COLOMBIA;unincca.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1704;UNIVERSIDAD SANTO TOMAS;usta.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1706;UNIVERSIDAD EXTERNADO DE COLOMBIA;uexternado.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1707;FUNDACION UNIVERSIDAD DE BOGOTA - JORGE TADEO LOZANO;utadeo.edu.co;;1;actos 2026
-1709;UNIVERSIDAD CENTRAL;ucentral.edu.co;;1;actos 2026
-1710;UNIVERSIDAD PONTIFICIA BOLIVARIANA;upb.edu.co;https://www.upb.edu.co/es/tarifas-derechos-pecuniarios;1;actos 2026
-1711;UNIVERSIDAD DE LA SABANA;unisabana.edu.co;;1;actos 2026
-1712;UNIVERSIDAD EAFIT-;eafit.edu.co;https://www.eafit.edu.co/tarifas|https://www.eafit.edu.co/tramites-y-servicios|https://www.eafit.edu.co/admisiones/tramites-y-servicios/Paginas/Tarifas-pregrado.aspx|https://www.eafit.edu.co/admisiones/tramites-y-servicios/Paginas/Tarifas-posgrado.aspx;1;actos 2026
-1713;UNIVERSIDAD DEL NORTE;uninorte.edu.co;https://www.uninorte.edu.co/valoresdematriculas;1;actos 2026
-1714;COLEGIO MAYOR DE NUESTRA SEÑORA DEL ROSARIO;urosario.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1715;FUNDACION UNIVERSIDAD DE AMERICA;uamerica.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1718;UNIVERSIDAD DE SAN BUENAVENTURA;usbbog.edu.co;https://usbcartagena.edu.co/costos/;1;actos 2026
-1719;UNIVERSIDAD CATOLICA DE COLOMBIA;ucatolica.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1720;UNIVERSIDAD MARIANA;umariana.edu.co;;1;actos 2026
-1722;UNIVERSIDAD DE MANIZALES;umanizales.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1725;FUNDACION UNIVERSIDAD AUTONOMA DE COLOMBIA -FUAC-;fuac.edu.co;;1;actos 2026
-1726;UNIVERSIDAD CATOLICA DE ORIENTE -UCO;uco.edu.co;https://uco.edu.co/;1;actos 2026
-1728;UNIVERSIDAD SERGIO ARBOLEDA;usergioarboleda.edu.co;https://www.usergioarboleda.edu.co/estudiantes/|https://www.usergioarboleda.edu.co/posgrados/|https://www.usergioarboleda.edu.co/santamarta/postgrados/|https://www.usergioarboleda.edu.co/barranquilla/postgrados|https://www.usergioarboleda.edu.co/santamarta/estudiantes/|https://www.usergioarboleda.edu.co/barranquilla/estudiantes/;1;actos 2026
-1729;UNIVERSIDAD EL BOSQUE;unbosque.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1734;UNIVERSIDAD DE BOYACA UNIBOYACA;uniboyaca.edu.co;https://www.uniboyaca.edu.co/es/node/7743;1;actos 2026
-1735;UNIVERSIDAD MANUELA BELTRAN-UMB-;umb.edu.co;;1;actos 2026
-1801;UNIVERSIDAD LA GRAN COLOMBIA;ugc.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1803;UNIVERSIDAD DE LA SALLE;lasalle.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1804;UNIVERSIDAD AUTONOMA DEL CARIBE- UNIAUTONOMA;uac.edu.co;;1;actos 2026
-1805;UNIVERSIDAD SANTIAGO DE CALI;usc.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1806;UNIVERSIDAD LIBRE;unilibre.edu.co;https://www.unilibre.edu.co/la-universidad/ul/historico-de-noticias/1144-derechos-pecunarios/;1;actos 2026
-1812;UNIVERSIDAD DE MEDELLIN;udemedellin.edu.co;;1;actos 2026
-1813;UNIVERSIDAD DE LOS ANDES;uniandes.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1815;CORPORACION UNIVERSIDAD PILOTO DE COLOMBIA;unipiloto.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1818;UNIVERSIDAD COOPERATIVA DE COLOMBIA;ucc.edu.co;https://ucc.edu.co/tarifas-y-financiacion;1;actos 2026
-1823;UNIVERSIDAD AUTONOMA DE BUCARAMANGA-UNAB-;unab.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1824;UNIVERSIDAD METROPOLITANA;unimetro.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1825;UNIVERSIDAD AUTONOMA DE MANIZALES;autonoma.edu.co;https://www.autonoma.edu.co/documentos/derechos-pecuniarios-2026;1;actos 2026
-1826;UNIVERSIDAD ANTONIO NARIÑO;uan.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1827;UNIVERSIDAD CATOLICA DE MANIZALES;ucm.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1828;UNIVERSIDAD ICESI;icesi.edu.co;;1;actos 2026
-1830;UNIVERSIDAD AUTONOMA DE OCCIDENTE;uao.edu.co;;1;actos 2026
-1831;UNIVERSIDAD DE IBAGUE;unibague.edu.co;;1;actos 2026
-1832;UNIVERSIDAD TECNOLOGICA DE BOLIVAR;unitecnologica.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1833;CORPORACIÓN UNIVERSIDAD DEL SINU - ELIAS BECHARA ZAINUM - UNISINU -;unisinu.edu.co;;1;MEN datos.gov.co n5yy-8nav
-1835;UNIVERSIDAD DE CIENCIAS APLICADAS Y AMBIENTALES - UDCA;udca.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2701;INSTITUCION UNIVERSITARIA COLEGIOS DE COLOMBIA - UNICOC;unicoc.edu.co;;1;actos 2026
-2702;FUNDACION UNIVERSITARIA DE CIENCIAS DE LA SALUD;fucsalud.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2704;COLEGIO DE ESTUDIOS SUPERIORES DE ADMINISTRACION-CESA-;cesa.edu.co;;1;actos 2026
-2707;FUNDACIÓN UNIVERSITARIA JUAN N. CORPAS;juanncorpas.edu.co;;1;corregido (búsqueda web)
-2708;UNIVERSIDAD CES;ces.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2709;FUNDACION UNIVERSITARIA SAN MARTIN;sanmartin.edu.co;;1;actos 2026
-2712;FUNDACION UNIVERSITARIA KONRAD LORENZ;konradlorenz.edu.co;;1;actos 2026
-2713;FUNDACION UNIVERSITARIA LOS LIBERTADORES;ulibertadores.edu.co;;1;corregido (MEN sin dato)
-2715;FUNDACION UNIVERSITARIA DE POPAYAN;fup.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2719;UNIVERSIDAD CATÓLICA LUIS AMIGÓ;ucatolicaluisamigo.edu.co;https://ucatolicaluisamigo.edu.co/registroacademico/valores-de-la-matricula-y-derechos-pecuniarios/;1;actos 2026
-2720;FUNDACION UNIVERSITARIA JUAN DE CASTELLANOS;jdc.edu.co;;1;actos 2026
-2725;POLITECNICO GRANCOLOMBIANO;poli.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2727;FUNDACION UNIVERSITARIA-CEIPA-;ceipa.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2728;FUNDACION UNIVERSITARIA DEL AREA ANDINA;areandina.edu.co;;1;actos 2026
-2744;UNIVERSIDAD CESMAG - UNICESMAG;unicesmag.edu.co;;1;actos 2026
-2745;FUNDACIÓN UNIVERSITARIA COMPENSAR;ucompensar.edu.co;;1;actos 2026
-2805;UNIVERSIDAD SIMON BOLIVAR;unisimonbolivar.edu.co;;1;actos 2026
-2810;CORPORACION UNIVERSIDAD DE LA COSTA CUC;cuc.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2811;UNIVERSIDAD ESCUELA COLOMBIANA DE INGENIERIA JULIO GARAVITO;escuelaing.edu.co;;1;actos 2026
-2812;UNIVERSIDAD EAN;universidadean.edu.co;https://universidadean.edu.co/admisiones/tarifas-y-precios;1;actos 2026
-2813;UNIVERSIDAD EIA;eia.edu.co;;1;actos 2026
-2823;CORPORACION UNIVERSITARIA DEL CARIBE - CECAR;cecar.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2827;CORPORACION UNIVERSITARIA DEL META - UNIMETA;unimeta.edu.co;;1;actos 2026
-2829;CORPORACION UNIVERSITARIA MINUTO DE DIOS -UNIMINUTO-;uniminuto.edu;;1;MEN datos.gov.co n5yy-8nav
-2830;CORPORACION UNIVERSITARIA IBEROAMERICANA;ibero.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2832;UNIVERSIDAD DE SANTANDER - UDES;udes.edu.co;;1;actos 2026
-2833;CORPORACION UNIVERSITARIA REMINGTON;uniremington.edu.co;;1;actos 2026
-2834;UNIVERSITARIA AGUSTINIANA- UNIAGUSTINIANA;uniagustiniana.edu.co;;1;MEN datos.gov.co n5yy-8nav
-2847;UNIVERSIDAD DE INVESTIGACION Y DESARROLLO - UDI;udi.edu.co;;1;actos 2026
-3705;FUNDACION UNIVERSITARIA TECNOLOGICO COMFENALCO - CARTAGENA;tecnologicocomfenalco.edu.co;;1;MEN datos.gov.co n5yy-8nav
-4702;FUNDACION DE EDUCACION SUPERIOR SAN JOSE -FESSANJOSE-;usanjose.edu.co;https://sitio.usanjose.edu.co/;1;corregido (MEN sin dato)
-4710;FUNDACIÓN POLITÉCNICO MINUTO DE DIOS - TEC MD;tecmd.edu.co;;1;corregido (MEN con otro dominio)
-4813;CORPORACION UNIFICADA NACIONAL DE EDUCACION SUPERIOR-CUN-;cun.edu.co;;1;MEN datos.gov.co n5yy-8nav
-5802;UNIVERSIDAD ECCI;ecci.edu.co;;1;actos 2026
-9119;CORPORACION UNIVERSITARIA AMERICANA;americana.edu.co;;1;corregido (MEN con error de digitación)
-9913;CORPORACION UNIVERSITARIA DE ASTURIAS;uniasturias.edu.co;;1;MEN datos.gov.co n5yy-8nav
-9914;ESEIT - ESCUELA SUPERIOR DE EMPRESA, INGENIERÍA Y TECNOLOGÍA;eseit.edu.co;;1;actos 2026
-9926;FUNDACION UNIVERSITARIA INTERNACIONAL DE LA RIOJA - UNIR;unir.edu.co;;1;actos 2026
+CODIGO_INSTITUCION;INSTITUCION;DOMINIO;URL_PAGINA;PRIORIDAD;FUENTE_DOMINIO;NOTA_MANUAL
+1701;PONTIFICIA UNIVERSIDAD JAVERIANA;javeriana.edu.co;https://www.javerianacali.edu.co/institucional/documentos-institucionales/valores-de-matricula;1;MEN datos.gov.co n5yy-8nav;
+1703;UNIVERSIDAD INCCA DE COLOMBIA;unincca.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1704;UNIVERSIDAD SANTO TOMAS;usta.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1706;UNIVERSIDAD EXTERNADO DE COLOMBIA;uexternado.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1707;FUNDACION UNIVERSIDAD DE BOGOTA - JORGE TADEO LOZANO;utadeo.edu.co;;1;actos 2026;
+1709;UNIVERSIDAD CENTRAL;ucentral.edu.co;;1;actos 2026;
+1710;UNIVERSIDAD PONTIFICIA BOLIVARIANA;upb.edu.co;https://www.upb.edu.co/es/tarifas-derechos-pecuniarios;1;actos 2026;
+1711;UNIVERSIDAD DE LA SABANA;unisabana.edu.co;;1;actos 2026;
+1712;UNIVERSIDAD EAFIT-;eafit.edu.co;https://www.eafit.edu.co/tarifas|https://www.eafit.edu.co/tramites-y-servicios|https://www.eafit.edu.co/admisiones/tramites-y-servicios/Paginas/Tarifas-pregrado.aspx|https://www.eafit.edu.co/admisiones/tramites-y-servicios/Paginas/Tarifas-posgrado.aspx;1;actos 2026;Sitio con protección anti-bots (Incapsula): sección 'Justificación de derechos pecuniarios' en /tarifas
+1713;UNIVERSIDAD DEL NORTE;uninorte.edu.co;https://www.uninorte.edu.co/valoresdematriculas;1;actos 2026;Página con verificación anti-bots: enlace 'Acto Administrativo, Justificación y Derechos Pecuniarios' en Valores de matrícula (en nov-2026 publicaba el acto 2026)
+1714;COLEGIO MAYOR DE NUESTRA SEÑORA DEL ROSARIO;urosario.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1715;FUNDACION UNIVERSIDAD DE AMERICA;uamerica.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1718;UNIVERSIDAD DE SAN BUENAVENTURA;usbbog.edu.co;https://usbcartagena.edu.co/costos/;1;actos 2026;
+1719;UNIVERSIDAD CATOLICA DE COLOMBIA;ucatolica.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1720;UNIVERSIDAD MARIANA;umariana.edu.co;;1;actos 2026;
+1722;UNIVERSIDAD DE MANIZALES;umanizales.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1725;FUNDACION UNIVERSIDAD AUTONOMA DE COLOMBIA -FUAC-;fuac.edu.co;;1;actos 2026;
+1726;UNIVERSIDAD CATOLICA DE ORIENTE -UCO;uco.edu.co;https://uco.edu.co/;1;actos 2026;
+1728;UNIVERSIDAD SERGIO ARBOLEDA;usergioarboleda.edu.co;https://www.usergioarboleda.edu.co/estudiantes/|https://www.usergioarboleda.edu.co/posgrados/|https://www.usergioarboleda.edu.co/santamarta/postgrados/|https://www.usergioarboleda.edu.co/barranquilla/postgrados|https://www.usergioarboleda.edu.co/santamarta/estudiantes/|https://www.usergioarboleda.edu.co/barranquilla/estudiantes/;1;actos 2026;
+1729;UNIVERSIDAD EL BOSQUE;unbosque.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1734;UNIVERSIDAD DE BOYACA UNIBOYACA;uniboyaca.edu.co;https://www.uniboyaca.edu.co/es/node/7743;1;actos 2026;
+1735;UNIVERSIDAD MANUELA BELTRAN-UMB-;umb.edu.co;;1;actos 2026;
+1801;UNIVERSIDAD LA GRAN COLOMBIA;ugc.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1803;UNIVERSIDAD DE LA SALLE;lasalle.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1804;UNIVERSIDAD AUTONOMA DEL CARIBE- UNIAUTONOMA;uac.edu.co;;1;actos 2026;
+1805;UNIVERSIDAD SANTIAGO DE CALI;usc.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1806;UNIVERSIDAD LIBRE;unilibre.edu.co;https://www.unilibre.edu.co/la-universidad/ul/historico-de-noticias/1144-derechos-pecunarios/;1;actos 2026;
+1812;UNIVERSIDAD DE MEDELLIN;udemedellin.edu.co;;1;actos 2026;
+1813;UNIVERSIDAD DE LOS ANDES;uniandes.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1815;CORPORACION UNIVERSIDAD PILOTO DE COLOMBIA;unipiloto.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1818;UNIVERSIDAD COOPERATIVA DE COLOMBIA;ucc.edu.co;https://ucc.edu.co/tarifas-y-financiacion;1;actos 2026;
+1823;UNIVERSIDAD AUTONOMA DE BUCARAMANGA-UNAB-;unab.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1824;UNIVERSIDAD METROPOLITANA;unimetro.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1825;UNIVERSIDAD AUTONOMA DE MANIZALES;autonoma.edu.co;https://www.autonoma.edu.co/documentos/derechos-pecuniarios-2026;1;actos 2026;
+1826;UNIVERSIDAD ANTONIO NARIÑO;uan.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1827;UNIVERSIDAD CATOLICA DE MANIZALES;ucm.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1828;UNIVERSIDAD ICESI;icesi.edu.co;;1;actos 2026;
+1830;UNIVERSIDAD AUTONOMA DE OCCIDENTE;uao.edu.co;;1;actos 2026;
+1831;UNIVERSIDAD DE IBAGUE;unibague.edu.co;;1;actos 2026;
+1832;UNIVERSIDAD TECNOLOGICA DE BOLIVAR;unitecnologica.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1833;CORPORACIÓN UNIVERSIDAD DEL SINU - ELIAS BECHARA ZAINUM - UNISINU -;unisinu.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+1835;UNIVERSIDAD DE CIENCIAS APLICADAS Y AMBIENTALES - UDCA;udca.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2701;INSTITUCION UNIVERSITARIA COLEGIOS DE COLOMBIA - UNICOC;unicoc.edu.co;;1;actos 2026;
+2702;FUNDACION UNIVERSITARIA DE CIENCIAS DE LA SALUD;fucsalud.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2704;COLEGIO DE ESTUDIOS SUPERIORES DE ADMINISTRACION-CESA-;cesa.edu.co;;1;actos 2026;
+2707;FUNDACIÓN UNIVERSITARIA JUAN N. CORPAS;juanncorpas.edu.co;;1;corregido (búsqueda web);
+2708;UNIVERSIDAD CES;ces.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2709;FUNDACION UNIVERSITARIA SAN MARTIN;sanmartin.edu.co;;1;actos 2026;
+2712;FUNDACION UNIVERSITARIA KONRAD LORENZ;konradlorenz.edu.co;;1;actos 2026;
+2713;FUNDACION UNIVERSITARIA LOS LIBERTADORES;ulibertadores.edu.co;;1;corregido (MEN sin dato);
+2715;FUNDACION UNIVERSITARIA DE POPAYAN;fup.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2719;UNIVERSIDAD CATÓLICA LUIS AMIGÓ;ucatolicaluisamigo.edu.co;https://ucatolicaluisamigo.edu.co/registroacademico/valores-de-la-matricula-y-derechos-pecuniarios/;1;actos 2026;
+2720;FUNDACION UNIVERSITARIA JUAN DE CASTELLANOS;jdc.edu.co;;1;actos 2026;
+2725;POLITECNICO GRANCOLOMBIANO;poli.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2727;FUNDACION UNIVERSITARIA-CEIPA-;ceipa.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2728;FUNDACION UNIVERSITARIA DEL AREA ANDINA;areandina.edu.co;;1;actos 2026;
+2744;UNIVERSIDAD CESMAG - UNICESMAG;unicesmag.edu.co;;1;actos 2026;
+2745;FUNDACIÓN UNIVERSITARIA COMPENSAR;ucompensar.edu.co;;1;actos 2026;
+2805;UNIVERSIDAD SIMON BOLIVAR;unisimonbolivar.edu.co;;1;actos 2026;
+2810;CORPORACION UNIVERSIDAD DE LA COSTA CUC;cuc.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2811;UNIVERSIDAD ESCUELA COLOMBIANA DE INGENIERIA JULIO GARAVITO;escuelaing.edu.co;;1;actos 2026;
+2812;UNIVERSIDAD EAN;universidadean.edu.co;https://universidadean.edu.co/admisiones/tarifas-y-precios;1;actos 2026;
+2813;UNIVERSIDAD EIA;eia.edu.co;;1;actos 2026;
+2823;CORPORACION UNIVERSITARIA DEL CARIBE - CECAR;cecar.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2827;CORPORACION UNIVERSITARIA DEL META - UNIMETA;unimeta.edu.co;;1;actos 2026;
+2829;CORPORACION UNIVERSITARIA MINUTO DE DIOS -UNIMINUTO-;uniminuto.edu;;1;MEN datos.gov.co n5yy-8nav;
+2830;CORPORACION UNIVERSITARIA IBEROAMERICANA;ibero.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2832;UNIVERSIDAD DE SANTANDER - UDES;udes.edu.co;;1;actos 2026;
+2833;CORPORACION UNIVERSITARIA REMINGTON;uniremington.edu.co;;1;actos 2026;
+2834;UNIVERSITARIA AGUSTINIANA- UNIAGUSTINIANA;uniagustiniana.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+2847;UNIVERSIDAD DE INVESTIGACION Y DESARROLLO - UDI;udi.edu.co;;1;actos 2026;
+3705;FUNDACION UNIVERSITARIA TECNOLOGICO COMFENALCO - CARTAGENA;tecnologicocomfenalco.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+4702;FUNDACION DE EDUCACION SUPERIOR SAN JOSE -FESSANJOSE-;usanjose.edu.co;https://sitio.usanjose.edu.co/;1;corregido (MEN sin dato);
+4710;FUNDACIÓN POLITÉCNICO MINUTO DE DIOS - TEC MD;tecmd.edu.co;;1;corregido (MEN con otro dominio);
+4813;CORPORACION UNIFICADA NACIONAL DE EDUCACION SUPERIOR-CUN-;cun.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+5802;UNIVERSIDAD ECCI;ecci.edu.co;;1;actos 2026;
+9119;CORPORACION UNIVERSITARIA AMERICANA;americana.edu.co;;1;corregido (MEN con error de digitación);
+9913;CORPORACION UNIVERSITARIA DE ASTURIAS;uniasturias.edu.co;;1;MEN datos.gov.co n5yy-8nav;
+9914;ESEIT - ESCUELA SUPERIOR DE EMPRESA, INGENIERÍA Y TECNOLOGÍA;eseit.edu.co;;1;actos 2026;
+9926;FUNDACION UNIVERSITARIA INTERNACIONAL DE LA RIOJA - UNIR;unir.edu.co;;1;actos 2026;

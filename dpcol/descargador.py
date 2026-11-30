@@ -30,6 +30,7 @@ from urllib.parse import unquote, urljoin, urlparse
 import pandas as pd
 
 from .extraer import plano
+from .navegador import _DESAFIO_URL, es_desafio
 
 AGENTE = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
           "Chrome/124.0 Safari/537.36")
@@ -88,8 +89,11 @@ def enlaces(html: str, base: str) -> list[tuple[str, str]]:
     return out
 
 
+_RE_DOC = re.compile(r"\.(?:pdf|xlsx?|docx?)(?:/|$)", re.I)  # Liferay: ".../acto.pdf/<uuid>"
+
+
 def es_documento(url: str) -> bool:
-    return urlparse(url).path.lower().endswith(EXT_DOC) or "/download" in url.lower() or "visit.php" in url.lower()
+    return bool(_RE_DOC.search(urlparse(url).path)) or "/download" in url.lower() or "visit.php" in url.lower()
 
 
 def puntaje(url: str, texto: str, anio: int) -> int:
@@ -131,6 +135,7 @@ class Cliente:
     _ultimo: dict = field(default_factory=dict)
     _robots: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    protegidos: set = field(default_factory=set)   # dominios que respondieron con un desafío anti‑bots
 
     def __post_init__(self):
         import requests
@@ -165,7 +170,12 @@ class Cliente:
         for intento in range(intentos):
             self._pausa(url)
             try:
-                return self.s.get(url, timeout=self.timeout, stream=stream, allow_redirects=True, **kw)
+                r = self.s.get(url, timeout=self.timeout, stream=stream, allow_redirects=True, **kw)
+                if r.status_code in (403, 429, 503) or _DESAFIO_URL.search(r.url):
+                    texto = "" if stream else r.text[:5000]
+                    if es_desafio(r.url, "", texto) or r.status_code == 403:
+                        self.protegidos.add(urlparse(url).netloc.lower().removeprefix("www."))
+                return r
             except Exception as e:  # red: reintento con espera
                 ultimo = e
                 time.sleep(2 * (intento + 1))
@@ -327,8 +337,74 @@ def descargar(cli: Cliente, url: str, destino_dir: Path, cod: str, anio: int) ->
 
 # ------------------------------------------------------------------------ corrida
 
+def _carpeta_inst(salida: Path, cod: str, institucion: str, anio: int) -> Path:
+    return salida / "_candidatos" / f"{cod}-{re.sub(r'[^A-Z0-9 ]', '', str(institucion).upper()).strip()}" / str(anio)
+
+
+def _segundo_intento_navegador(cli: Cliente, inst: pd.DataFrame, filas: list[dict], salida: Path, anio: int,
+                               ya: set, max_docs: int, log=print) -> list[dict]:
+    """Instituciones sin ningún documento sobre el umbral: se abren sus páginas semilla y su inicio en
+    un navegador (enlaces armados con JavaScript), con un nivel más de profundidad en enlaces temáticos.
+    Si aparece un desafío anti‑bots se detiene y la institución queda como ACCESO_PROTEGIDO."""
+    from .navegador import Navegador
+
+    con_algo = {f["CODIGO_INSTITUCION"] for f in filas if float(f.get("PUNTAJE") or -99) >= UMBRAL}
+    pendientes = [r for r in inst.itertuples() if str(r.CODIGO_INSTITUCION) not in con_algo
+                  and str(r.DOMINIO).removeprefix("www.") not in cli.protegidos]
+    if not pendientes:
+        return []
+    try:
+        nav = Navegador(AGENTE)
+    except Exception as e:
+        log(f"   navegador no disponible: {e}")
+        return []
+    nuevas = []
+    try:
+        for r in pendientes:
+            cod = str(r.CODIGO_INSTITUCION)
+            semillas = [u for u in re.split(r"[|\s]+", str(getattr(r, "URL_PAGINA", "") or "")) if u.startswith("http")]
+            cola = (semillas + [f"https://www.{str(r.DOMINIO).removeprefix('www.')}/"])[:4]
+            vistas, docs, estado = set(), {}, "OK"
+            while cola and len(vistas) < 8:
+                u = cola.pop(0)
+                if u in vistas:
+                    continue
+                vistas.add(u)
+                if not cli._permitido(u):
+                    continue
+                cli._pausa(u)
+                enl, estado = nav.renderizar_enlaces(u)
+                if estado == "DESAFIO":
+                    cli.protegidos.add(str(r.DOMINIO).removeprefix("www."))
+                    log(f"   {cod}: desafío anti-bots en {u}; pasa a la cola manual")
+                    break
+                for h, t in enl:
+                    if es_documento(h):
+                        p = puntaje(h, t, anio)
+                        if h not in docs or p > docs[h]["PUNTAJE"]:
+                            docs[h] = {"URL": h, "TEXTO": t[:200], "PAGINA_ORIGEN": u + " (navegador)", "PUNTAJE": p}
+                    elif _mismo_sitio(h, str(r.DOMINIO)) and re.search(r"pecuniari|matricula|tarifa|valores",
+                                                                         plano(f"{t} {unquote(h)}")):
+                        cola.append(h)
+            ok = 0
+            for d in sorted(docs.values(), key=lambda x: -x["PUNTAJE"]):
+                fila = {"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": cod, "DOMINIO": r.DOMINIO, **d}
+                if d["PUNTAJE"] >= UMBRAL and ok < max_docs:
+                    fila.update({"ESTADO_DESCARGA": "YA_DESCARGADO"} if d["URL"] in ya else
+                                descargar(cli, d["URL"], _carpeta_inst(salida, cod, r.INSTITUCION, anio), cod, anio))
+                    ok += fila.get("ESTADO_DESCARGA") == "OK"
+                else:
+                    fila["ESTADO_DESCARGA"] = "BAJO_PUNTAJE"
+                nuevas.append(fila)
+            log(f"{cod} (navegador): {len(vistas)} páginas, {len(docs)} documentos, {ok} descargados"
+                + (" | DESAFÍO" if estado == "DESAFIO" else ""))
+    finally:
+        nav.cerrar()
+    return nuevas
+
+
 def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, max_docs: int = 8,
-           hilos: int = 10, log=print) -> pd.DataFrame:
+           hilos: int = 10, navegador: bool = True, log=print) -> pd.DataFrame:
     """instituciones: CODIGO_INSTITUCION, INSTITUCION, DOMINIO, URL_PAGINA (opcional), PRIORIDAD.
 
     Descarga candidatos a <salida>/_candidatos/<CÓD>-<IES>/<año>/ y registra cada URL vista en
@@ -346,7 +422,7 @@ def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, 
     def una(r):
         t0 = time.time()
         cod = str(r.CODIGO_INSTITUCION)
-        carpeta = salida / "_candidatos" / f"{cod}-{re.sub(r'[^A-Z0-9 ]', '', str(r.INSTITUCION).upper()).strip()}" / str(anio)
+        carpeta = _carpeta_inst(salida, cod, r.INSTITUCION, anio)
         semillas = [u for u in re.split(r"[|\s]+", str(getattr(r, "URL_PAGINA", "") or "")) if u.startswith("http")]
         try:
             docs, pags = descubrir(cli, str(r.DOMINIO), semillas, anio, log=log)
@@ -375,6 +451,11 @@ def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, 
 
     with ThreadPoolExecutor(hilos) as ex:
         list(ex.map(una, inst.itertuples()))
+    if navegador:
+        filas.extend(_segundo_intento_navegador(cli, inst, filas, salida, anio, ya, max_docs, log))
+    for f in filas:  # acceso protegido: el dominio respondió con un desafío
+        if f.get("ESTADO_DESCARGA") == "SIN_DOCUMENTOS" and str(f.get("DOMINIO", "")).removeprefix("www.") in cli.protegidos:
+            f["ESTADO_DESCARGA"] = "ACCESO_PROTEGIDO"
     nuevo = pd.DataFrame(filas)
     reg = pd.concat([previo, nuevo], ignore_index=True)
     reg.to_csv(reg_path, sep=";", index=False, encoding="utf-8-sig")
@@ -435,7 +516,7 @@ def depurar_candidatos(salida: Path, anio: int, log=print) -> int:
 
 
 def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None, solo: list[str] | None = None,
-          log=print) -> pd.DataFrame:
+          navegador: bool = True, log=print) -> pd.DataFrame:
     """Una corrida completa: descubrir y descargar → validar candidatos del año → promover a
     01_DOCUMENTOS → bitácora (descargas_web.csv) → resumen por institución."""
     from .desde_ancho import leer_base
@@ -446,9 +527,13 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
     if solo:
         inst = inst[inst.CODIGO_INSTITUCION.isin(solo)]
     inst["PRIORIDAD"] = pd.to_numeric(inst.get("PRIORIDAD", 1), errors="coerce").fillna(9)
-    vistos = correr(precios, anio, inst, salida, log=log)
+    vistos = correr(precios, anio, inst, salida, navegador=navegador, log=log)
     candidatos = salida / "_candidatos"
     depurar_candidatos(salida, anio, log=log)
+    from .navegador import incorporar_manuales
+    carpetas = {str(r.CODIGO_INSTITUCION): _carpeta_inst(salida, str(r.CODIGO_INSTITUCION), r.INSTITUCION, anio).parent.name
+                for r in inst.itertuples()}
+    incorporar_manuales(salida, candidatos, anio, carpetas, log=log)
     programas = programas_activos_por_institucion(leer_base(base)) if base else None
     if candidatos.exists() and any(candidatos.glob(f"*/{anio}/*")):
         docs, _ = validar_carpeta(candidatos, anio, carpetas_anio=(anio,), programas_por_inst=programas,
@@ -476,8 +561,12 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
         en_docs = list((precios / "01_DOCUMENTOS").glob(f"{r.CODIGO_INSTITUCION}-*/{anio}/*"))
         validos = d[d.ESTADO_DOC.isin(["OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE",
                                        "SIN_FECHA", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES"])] if len(d) else d
+        protegido = len(v) and (v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "ACCESO_PROTEGIDO").any()
+        sin_acceso = len(v) and (v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "SIN_DOCUMENTOS").all() \
+            and pd.to_numeric(v.get("PAGINAS_VISITADAS", pd.Series(dtype=str)), errors="coerce").fillna(0).sum() == 0
         estado = ("DOCUMENTO_DEL_ANIO" if en_docs else "CANDIDATOS_SIN_ACTO" if len(d) else
-                  "SIN_DOCUMENTOS_RELEVANTES" if len(v) else "SIN_ACCESO")
+                  "ACCESO_PROTEGIDO" if protegido else "SIN_ACCESO" if (sin_acceso or not len(v)) else
+                  "SIN_DOCUMENTOS_RELEVANTES")
         filas.append({"CODIGO_INSTITUCION": r.CODIGO_INSTITUCION, "INSTITUCION": r.INSTITUCION, "DOMINIO": r.DOMINIO,
                       "DOCUMENTOS_VISTOS": int(v.URL.astype(bool).sum()) if len(v) else 0,
                       "DESCARGADOS": int((v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "OK").sum()) if len(v) else 0,
@@ -485,4 +574,54 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
                       "ARCHIVOS_EN_01_DOCUMENTOS": len(en_docs), "ESTADO": estado})
     res = pd.DataFrame(filas)
     res.to_csv(salida / f"resumen_descargador_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
+    cola_manual(res, inst, salida, anio)
     return res
+
+
+def actualizar_extraccion(precios: Path, anio: int, base: Path, log=print) -> pd.DataFrame | None:
+    """Fase 4: con los documentos del año ya en 01_DOCUMENTOS, valida, extrae y resume cobertura.
+
+    Referencias para el control de calidad: base anterior (precios del año previo) y costo SNIES del
+    año previo, porque los del año objetivo aún no existen; un incremento normal (≈5–8 %) queda dentro
+    del ±10 % del control."""
+    from .desde_ancho import leer_base
+    from .extraccion import correr as extraer
+    from .io import escribir_csv
+    from .maestro import cargar_periodos
+    from .validar_documentos import programas_activos_por_institucion, validar_carpeta
+
+    documentos = precios / "01_DOCUMENTOS"
+    con_docs = sorted({f.parent.parent.name.split("-")[0] for f in documentos.glob(f"*/{anio}/*") if f.is_file()})
+    if not con_docs:
+        log("   sin documentos del año: no hay extracción que actualizar")
+        return None
+    salida = precios / "03_SALIDAS" / str(anio)
+    programas = programas_activos_por_institucion(leer_base(base))
+    docs, inst = validar_carpeta(documentos, anio, carpetas_anio=(anio,), programas_por_inst=programas,
+                                 cache=precios / "03_SALIDAS" / "_texto_documentos", solo=set(con_docs))
+    escribir_csv(docs, salida / f"validacion_documentos_{anio}.csv")
+    escribir_csv(inst, salida / f"validacion_instituciones_{anio}.csv")
+    per = cargar_periodos().set_index("ANIO")["ID_PRD"].astype(int)
+    previo = salida.parent / str(anio - 1) / f"panorama_snies_programas_{anio - 1}.csv"
+    r = extraer(precios, anio, int(per[anio]), base, precios / "02_BASES" / "T08_PRECIOS.csv", previo,
+                salida / "extraccion", log=log, solo=con_docs, id_prd_snies=int(per[anio - 1]))
+    r = r[r.CODIGO_INSTITUCION.astype(str).isin(con_docs)]
+    log(f"   extracción {anio}: {len(r)} instituciones, {int(r.EXTRAIDOS.sum())} programas, "
+        f"calidad OK en {int((r.CALIDAD_EXTRACCION == 'OK').sum())}")
+    return r
+
+
+def cola_manual(res: pd.DataFrame, inst: pd.DataFrame, salida: Path, anio: int) -> pd.DataFrame:
+    """Instituciones que el programa no puede leer (desafío anti‑bots o sitio sin respuesta) o con nota
+    manual en paginas_ies.csv, sin documento del año todavía: qué revisar en el navegador y dónde dejarlo."""
+    nota = inst.set_index("CODIGO_INSTITUCION").get("NOTA_MANUAL", pd.Series(dtype=str))
+    paginas = inst.set_index("CODIGO_INSTITUCION").get("URL_PAGINA", pd.Series(dtype=str))
+    c = res[(res.ESTADO.isin(["ACCESO_PROTEGIDO", "SIN_ACCESO"]) | res.CODIGO_INSTITUCION.map(nota).fillna("").astype(bool))
+            & (res.ESTADO != "DOCUMENTO_DEL_ANIO")].copy()
+    c["PAGINA_A_REVISAR"] = c.CODIGO_INSTITUCION.map(paginas).fillna("").str.split("|").str[0]
+    c.loc[c.PAGINA_A_REVISAR == "", "PAGINA_A_REVISAR"] = "https://www." + c.DOMINIO.str.removeprefix("www.") + "/"
+    c["QUE_BUSCAR"] = c.CODIGO_INSTITUCION.map(nota).fillna("").replace("", f"Acuerdo/resolución de derechos pecuniarios {anio}")
+    c["DONDE_DEJARLO"] = f"03_SALIDAS/{anio}/descargador/_manual/" + c.CODIGO_INSTITUCION + "_<nombre>.pdf"
+    c = c[["CODIGO_INSTITUCION", "INSTITUCION", "ESTADO", "PAGINA_A_REVISAR", "QUE_BUSCAR", "DONDE_DEJARLO"]]
+    c.to_csv(salida / f"cola_manual_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
+    return c

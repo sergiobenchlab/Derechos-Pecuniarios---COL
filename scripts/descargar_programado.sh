@@ -21,6 +21,6 @@ fi
   echo "== $(date) | año $ANIO"
   cd "$REPO" && git pull -q --ff-only || echo "aviso: git pull falló; se usa el código local"
   python3 -m dpcol descargar --precios "$PRECIOS" --anio "$ANIO" \
-      --base "$PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx"
+      --base "$PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx" --extraer
   echo "== fin $(date) (código de salida $?)"
 } >> "$LOG" 2>&1

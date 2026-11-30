@@ -120,9 +120,14 @@ def _cmd_extraer(a: argparse.Namespace) -> int:
 def _cmd_descargar(a: argparse.Namespace) -> int:
     from .descargador import ciclo
 
+    from .descargador import actualizar_extraccion
+
+    log = lambda m: print(m, flush=True)  # noqa: E731
     res = ciclo(Path(a.precios), a.anio, Path(a.paginas), Path(a.base) if a.base else None,
-                solo=a.solo, log=lambda m: print(m, flush=True))
+                solo=a.solo, navegador=not a.sin_navegador, log=log)
     print(res["ESTADO"].value_counts().to_string())
+    if a.extraer and a.base:
+        actualizar_extraccion(Path(a.precios), a.anio, Path(a.base), log=log)
     return 0
 
 
@@ -190,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     dz.add_argument("--paginas", default="fuentes/paginas_ies.csv", help="Sitios por institución")
     dz.add_argument("--base", help="Base ancha (para contar programas activos en la validación)")
     dz.add_argument("--solo", nargs="*", help="Códigos de institución")
+    dz.add_argument("--sin-navegador", action="store_true", help="No usar el navegador para páginas con JavaScript")
+    dz.add_argument("--extraer", action="store_true", help="Después de descargar: validar, extraer y resumir (fase 4)")
     dz.set_defaults(func=_cmd_descargar)
 
     a = ap.parse_args(argv)
