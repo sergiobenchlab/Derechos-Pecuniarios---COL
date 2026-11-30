@@ -97,3 +97,22 @@ def test_sanmartin_sede_y_distancia_por_ciudad():
            "ARTÍCULO 14: distancia\nCONTADURÍA PÚBLICA\nCentros de Atención Tutorial-CAT\nCali S 2.600.000\n")
     r = _por_id(ai.sanmartin("x.pdf", cruz, paginas=[txt]))
     assert r == {1: (19000000.0, "Semestral"), 2: (14000000.0, "Semestral"), 3: (2600000.0, "Semestral")}
+
+
+def test_numero_articulo_ocr_en_orden():
+    leidos, ant = [], 0
+    for tok in ["10", "20", "40", "50", "66", "7", "9", "fo", "11", "12", "13", "140", "17", "19", "200", "21"]:
+        ant = ai.numero_articulo(tok, ant)
+        leidos.append(ant)
+    assert leidos == [1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 17, 19, 20, 21]
+
+
+def test_upb_bloques_con_codigo_snies(monkeypatch):
+    from dpcol import extraer
+    cruz = _cruz((9385, "ARQUITECTURA", "MONTERIA", "Presencial", "Universitario"))
+    txt = ("ALUMNOS CONTINUOS Y REINTEGROS\n ARQUITECTURA (SNIES 9385)\n CATEGORÍA MATRÍCULA PROMEDIO VALOR CRÉDITO\n"
+           "   A   9.009.216   563.076\n   B   8.341.216   521.326\nALUMNOS NUEVOS Y TRANSFERENCIAS\n"
+           " ARQUITECTURA (SNIES 9385)\n TASA ÚNICA   7.865.888   491.618\n")
+    monkeypatch.setattr(extraer, "paginas_layout", lambda r: [txt])
+    f = ai.upb("x.pdf", cruz)
+    assert [(x["PRC"], x["COHORTE"]) for x in f] == [(9009216.0, "antiguos"), (7865888.0, "nuevos")]

@@ -600,8 +600,8 @@ def upb(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> li
             if actual is None:
                 continue
             vals = dinero(linea, minimo=1_000_000, maximo=60_000_000)
-            if vals:
-                filas.append(_fila(actual, vals[0], "Semestral", npag, f"adaptador_upb_snies_{cohorte or 'sin_cohorte'}",
+            if vals:   # la matrícula siempre supera al valor del crédito del mismo renglón
+                filas.append(_fila(actual, max(vals), "Semestral", npag, f"adaptador_upb_snies_{cohorte or 'sin_cohorte'}",
                                    linea.strip(), cohorte=cohorte))
                 actual = None
     return filas
@@ -611,7 +611,7 @@ def upb(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> li
 
 def _plano_ocr(t: str) -> str:
     """Nombre en minúsculas sin tildes, con confusiones típicas de OCR ("N4", "t'4", "¡4" -> m)."""
-    t = re.sub(r"[NnTtIl¡'’]{0,2}4|tvl|I\\4|l\\4", "M", str(t or ""))
+    t = re.sub(r"(?<=[A-Za-zÁÉÍÓÚáéíóú])(?:[NnTtIl¡'’,]{1,2}4|4|tvl|rv)(?=[A-Za-zÁÉÍÓÚáéíóú,])|I\\4|l\\4", "M", str(t or ""))
     return plano(t)
 
 
@@ -634,6 +634,15 @@ def _cruce_difuso(cruz: Cruzador, nombre: str, candidatos: list[Programa], umbra
 _ART_UAO_OMITIR = {"5", "6", "9", "12", "21", "22"}   # antiguos (hasta 2017), excesos de créditos, reglas
 
 
+def numero_articulo(token: str, anterior: int) -> int:
+    """Número de artículo leído por OCR, donde el ordinal "o" se confunde con 0 o 6 ("1o"->"10", "2oo"->"200",
+    "6o"->"66", "fO"->10). Los artículos van en orden: se elige la lectura más pequeña mayor que el anterior."""
+    num = token.lower().replace("f", "1").replace("l", "1").replace("o", "0")
+    cands = sorted({int(num[:k]) for k in range(1, len(num) + 1) if num[:k].isdigit()})
+    mayores = [c for c in cands if c > anterior]
+    return mayores[0] if mayores else cands[-1]
+
+
 def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     """Resolución del Consejo Superior por artículos: 2 (nuevos, diurno presencial), 4 (nuevos, nocturno;
     respaldo), 7 contaduría (nuevos), 8 crédito modalidad híbrida, 10/13 virtual (total | semestre |
@@ -649,12 +658,17 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     filas = []
     art, credito_seccion = "", False
     for npag, txt in enumerate(textos, start=1):
+        previa = ""
         for linea in txt.splitlines():
             pl = _plano_ocr(linea)
-            ma = re.match(r"^\W*(?:a\w{0,3}culo|articulo|arucul\w*)\s*(\d{1,2})", pl) or \
-                re.match(r"^\W*\w{1,4}culo\s+(\d{1,2})", pl)
+            # "ARTÍCULO 40:", "ARúCULO 11.:", "lnúCULO fO"; a veces el número va en el renglón anterior ("20:")
+            ma = re.match(r"^\W*\w{0,3}[uú]?culo\s*([0-9fl][0-9o]{0,2})", plano(linea))
+            if not ma and re.match(r"^\W*\w{0,3}[uú]?culo\b", plano(linea)):
+                ma = re.match(r"^\s*(\d[0-9o]?)\s*[°º]?\s*:?\s*$", previa)
+            previa = linea
             if ma:
-                art, credito_seccion = ma.group(1), False
+                art = str(numero_articulo(ma.group(1), int(art or 0)))
+                credito_seccion = False
                 if art == "11":   # tecnológico presencial e híbrido: valor único en el texto
                     seg = " ".join(txt.splitlines())
                     mv = re.search(r"fijar el valor de \$\s*([\d.,\s]+?),oo", seg, flags=re.I)
@@ -693,8 +707,8 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
             cands = [p for p in cruz.programas if _nivel(p) == nivel]
             if art in {"10", "13", "19"}:
                 cands = [p for p in cands if "virtual" in plano(p.modalidad)] or cands
-            elif modal != "presencial":
-                cands = [p for p in cands if modal[:4] in plano(p.modalidad).replace("í", "i")] or cands
+            else:
+                cands = [p for p in cands if modal[:4] in plano(p.modalidad)] or cands
             if art == "7" and "nuevos" not in pl:
                 continue
             elegidos = _cruce_difuso(cruz, nombre, cands)
