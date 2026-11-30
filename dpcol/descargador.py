@@ -123,7 +123,7 @@ def nombre_archivo(cod: str, anio: int, url: str, ext: str | None = None) -> str
 @dataclass
 class Cliente:
     espera: float = ESPERA_DOMINIO
-    timeout: int = 30
+    timeout: int = 20
     _ultimo: dict = field(default_factory=dict)
     _robots: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -324,7 +324,7 @@ def descargar(cli: Cliente, url: str, destino_dir: Path, cod: str, anio: int) ->
 # ------------------------------------------------------------------------ corrida
 
 def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, max_docs: int = 8,
-           hilos: int = 6, log=print) -> pd.DataFrame:
+           hilos: int = 10, log=print) -> pd.DataFrame:
     """instituciones: CODIGO_INSTITUCION, INSTITUCION, DOMINIO, URL_PAGINA (opcional), PRIORIDAD.
 
     Descarga candidatos a <salida>/_candidatos/<CÓD>-<IES>/<año>/ y registra cada URL vista en
