@@ -68,3 +68,36 @@ def test_recorrido_aislado_y_tiempo_limite(tmp_path):
     assert any(h.endswith("derechos-pecuniarios-2027.pdf") for h, t, p in enl)
     _, estado, _ = nv.recorrer_con_navegador([html.as_uri()], "ies.edu.co", dz.AGENTE, limite_s=0.5)
     assert estado == "TIEMPO_AGOTADO"
+
+
+INCAPSULA_200 = ('<html>\n<head>\n<META NAME="robots" CONTENT="noindex,nofollow">\n'
+                 '<script src="/_Incapsula_Resource?SWJIYLWA=5074a744e2e3d891814e9a2dace20bd4">\n</script>\n'
+                 '<body>\n</body></html>')
+
+
+def test_desafio_incapsula_con_codigo_200():
+    # página mínima que devuelve un sitio protegido por Incapsula: sin texto visible ni enlaces
+    assert nv.es_desafio_html(INCAPSULA_200)
+    assert nv.es_desafio("https://www.ies.edu.co/tarifas", "", "", INCAPSULA_200)
+    assert not nv.es_desafio_html("<html><body><a href='/tarifas.pdf'>Tarifas 2027</a></body></html>")
+
+
+def test_cliente_marca_dominio_protegido_con_codigo_200(monkeypatch):
+    class R:
+        status_code, url, headers, text = 200, "https://www.ies.edu.co/tarifas", {"Content-Type": "text/html"}, INCAPSULA_200
+    cli = dz.Cliente(espera=0)
+    monkeypatch.setattr(cli, "_permitido", lambda u: True)
+    monkeypatch.setattr(cli.s, "get", lambda *a, **k: R())
+    cli.get("https://www.ies.edu.co/tarifas")
+    assert "ies.edu.co" in cli.protegidos
+
+
+def test_cliente_no_marca_pagina_normal(monkeypatch):
+    class R:
+        status_code, url, headers = 200, "https://www.ies.edu.co/tarifas", {"Content-Type": "text/html"}
+        text = "<html><body>" + "<p>Tarifas de matrícula 2027</p>" * 50 + "</body></html>"
+    cli = dz.Cliente(espera=0)
+    monkeypatch.setattr(cli, "_permitido", lambda u: True)
+    monkeypatch.setattr(cli.s, "get", lambda *a, **k: R())
+    cli.get("https://www.ies.edu.co/tarifas")
+    assert not cli.protegidos

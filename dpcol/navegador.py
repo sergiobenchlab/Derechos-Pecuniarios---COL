@@ -21,9 +21,19 @@ _DESAFIO_TEXTO = re.compile(r"just a moment|attention required|request unsuccess
                             r"verificando que eres humano|captcha|access denied|checking your browser", re.I)
 
 
-def es_desafio(url: str, titulo: str = "", texto: str = "") -> bool:
+_DESAFIO_HTML = re.compile(r"_incapsula_resource|incap_ses|visid_incap|/cdn-cgi/challenge-platform|cf-chl-|"
+                           r"__cf_chl|ddos-guard|perimeterx|_pxcaptcha|datadome", re.I)
+
+
+def es_desafio_html(html: str) -> bool:
+    """Marcadores en el código de la página (no en el texto visible): Incapsula responde con código 200 y una
+    página mínima ("noindex,nofollow" + script /_Incapsula_Resource) que no muestra texto ni enlaces."""
+    return bool(_DESAFIO_HTML.search((html or "")[:30_000]))
+
+
+def es_desafio(url: str, titulo: str = "", texto: str = "", html: str = "") -> bool:
     """True si la respuesta es una página de verificación anti‑bots y no el contenido."""
-    if _DESAFIO_URL.search(url or ""):
+    if _DESAFIO_URL.search(url or "") or es_desafio_html(html):
         return True
     muestra = f"{titulo} {(texto or '')[:3000]}"
     return bool(_DESAFIO_TEXTO.search(muestra)) and len(texto or "") < 20_000
@@ -49,7 +59,8 @@ class Navegador:
         try:
             pg.goto(url, wait_until="domcontentloaded", timeout=45_000)
             pg.wait_for_timeout(self.espera_ms)
-            if es_desafio(pg.url, pg.title(), pg.inner_text("body") if pg.query_selector("body") else ""):
+            if es_desafio(pg.url, pg.title(), pg.inner_text("body") if pg.query_selector("body") else "",
+                          pg.content()):
                 return [], "DESAFIO"
             enl = []
             for fr in pg.frames:

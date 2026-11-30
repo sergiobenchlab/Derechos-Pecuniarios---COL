@@ -30,7 +30,7 @@ from urllib.parse import unquote, urljoin, urlparse
 import pandas as pd
 
 from .extraer import plano
-from .navegador import _DESAFIO_URL, es_desafio
+from .navegador import es_desafio
 
 AGENTE = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
           "Chrome/124.0 Safari/537.36")
@@ -171,10 +171,11 @@ class Cliente:
             self._pausa(url)
             try:
                 r = self.s.get(url, timeout=self.timeout, stream=stream, allow_redirects=True, **kw)
-                if r.status_code in (403, 429, 503) or _DESAFIO_URL.search(r.url):
-                    texto = "" if stream else r.text[:5000]
-                    if es_desafio(r.url, "", texto) or r.status_code == 403:
-                        self.protegidos.add(urlparse(url).netloc.lower().removeprefix("www."))
+                html = "" if stream or "html" not in r.headers.get("Content-Type", "html") else r.text[:30_000]
+                # Incapsula y similares responden incluso con código 200: se revisa también el código de la página
+                if r.status_code == 403 or es_desafio(r.url, "", html, html) and (
+                        r.status_code in (403, 429, 503) or len(r.text if not stream else "") < 20_000):
+                    self.protegidos.add(urlparse(url).netloc.lower().removeprefix("www."))
                 return r
             except Exception as e:  # red: reintento con espera
                 ultimo = e
