@@ -21,7 +21,7 @@ import pandas as pd
 from .adaptadores import ADAPTADORES
 from .adaptadores_inst import ADAPTADORES_INST, EXCLUSIVOS
 from .desde_ancho import leer_base
-from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas,
+from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas, fijar_anio,
                       extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
 from .io import a_numero, escribir_csv, leer_csv
 from .maestro import cargar_maestro, cargar_periodos
@@ -69,6 +69,7 @@ def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> lis
 
 def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Path, panorama_path: Path,
            salida: Path, log=print, solo: list[str] | None = None) -> pd.DataFrame:
+    fijar_anio(anio)
     documentos = precios / "01_DOCUMENTOS"
     cache = precios / "03_SALIDAS" / "_texto_documentos"
     salida.mkdir(parents=True, exist_ok=True)

@@ -25,7 +25,22 @@ import pandas as pd
 from .io import a_numero, parsear_numero
 
 _RE_MONTO = re.compile(r"\$?\s*\d{1,3}(?:['’]\d{3})?(?:[.,]\d{3})+(?:,\d{1,2})?(?![\d.,]*\d)")
-_EXCLUIR_COL = re.compile(r"extraordinari|descuento|anterior|incremento|variaci|%|inscripci|reserva|neto|2024|2025|seguro|carne")
+ANIO = 2026  # año objetivo de los precios; lo fija fijar_anio() (dpcol.extraccion.correr)
+
+
+def _rx_excluir_col(anio: int) -> re.Pattern:
+    return re.compile(r"extraordinari|descuento|anterior|incremento|variaci|%|inscripci|reserva|neto|"
+                      rf"{anio - 2}|{anio - 1}|seguro|carne")
+
+
+_EXCLUIR_COL = _rx_excluir_col(ANIO)
+
+
+def fijar_anio(anio: int) -> None:
+    """Cambia el año objetivo: columnas de años anteriores se excluyen y la del año se prioriza."""
+    global ANIO, _EXCLUIR_COL
+    ANIO = int(anio)
+    _EXCLUIR_COL = _rx_excluir_col(ANIO)
 _EXCLUIR_LINEA = re.compile(r"^\W*(\(-\)|descuento|neto|total|subtotal|inscripci|derechos? de grado|seguro|carne|certificad|"
                             r"duplicad|supletori|habilitaci|validaci|homologaci|curso|examen|multa|reingreso)")
 _STOP = {"programa", "de", "del", "la", "las", "los", "el", "en", "y", "e", "a", "con", "para", "por", "profesional",
@@ -160,8 +175,8 @@ def _unidad(texto: str) -> str:
 
 def _columnas_validas(encabezados: list[str]) -> list[int]:
     validas = [i for i, h in enumerate(encabezados) if not _EXCLUIR_COL.search(plano(h))]
-    con_2026 = [i for i in validas if "2026" in encabezados[i]]
-    return con_2026 or validas
+    con_anio = [i for i in validas if str(ANIO) in encabezados[i]]
+    return con_anio or validas
 
 
 def _procesar_tabla(tabla: list[list], npag: int, cruz: Cruzador, metodo: str) -> list[dict]:
@@ -194,7 +209,7 @@ def _procesar_tabla(tabla: list[list], npag: int, cruz: Cruzador, metodo: str) -
             continue
         buenas = [i for i in cols_monto if i in validas] or cols_monto[:1]
         valor = montos(r[buenas[0]])[0]
-        if len(cols_monto) == 1 and "2026" not in enc_ext[buenas[0]]:
+        if len(cols_monto) == 1 and str(ANIO) not in enc_ext[buenas[0]]:
             # fila "valor año anterior | % incremento" sin columna del año: se calcula
             v2 = _valor_linea(" | ".join(r), [valor])
             if v2 != valor:

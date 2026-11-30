@@ -192,3 +192,14 @@ def test_snies_anual_cuenta_como_consistente():
     r = resumen(m).iloc[0]
     assert r.SNIES_ANUAL == 1          # solo el de unidad crédito
     assert r.PCT_CONSISTENTE == 0.5
+
+
+def test_fijar_anio_cambia_columnas_excluidas_y_prioritarias():
+    from dpcol import extraer
+    try:
+        extraer.fijar_anio(2027)
+        assert extraer._EXCLUIR_COL.search("valor 2026") and not extraer._EXCLUIR_COL.search("valor 2027")
+        assert extraer._columnas_validas(["programa", "valor 2026", "valor 2027"]) == [2]
+    finally:
+        extraer.fijar_anio(2026)
+    assert extraer._EXCLUIR_COL.search("valor 2025")

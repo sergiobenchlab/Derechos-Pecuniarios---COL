@@ -1,0 +1,387 @@
+"""Descargador de actos de derechos pecuniarios desde las páginas web de las IES.
+
+Flujo por institución (solo lo que esté publicado en la web; no evade protecciones):
+  1. Semillas: URL_PAGINA del catálogo, página de inicio (MEN) y sitemaps.
+  2. Recorrido acotado del mismo sitio: solo enlaces cuyo texto o URL hablen de matrícula,
+     derechos pecuniarios, tarifas, acuerdos/resoluciones o transparencia (MAX_PAGINAS).
+  3. WordPress: biblioteca de medios (/wp-json/wp/v2/media?search=...&after=...).
+  4. Cada documento enlazado (PDF/XLSX/DOCX) recibe un puntaje (año, palabras clave) y los
+     que superan el umbral se descargan a la carpeta de candidatos.
+  5. Los candidatos pasan por validar_documentos con el año objetivo; los que resultan actos
+     del año se copian a 01_DOCUMENTOS/<CÓD>-<IES>/<AÑO>/ (dpcol.descargador.promover).
+
+Respeta robots.txt y espera ESPERA_DOMINIO segundos entre peticiones al mismo sitio. Todo
+queda en <salida>/descargador_urls_<año>.csv (cada URL vista) y descargas_web.csv.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import shutil
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib import robotparser
+from urllib.parse import unquote, urljoin, urlparse
+
+import pandas as pd
+
+from .extraer import plano
+
+AGENTE = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+          "Chrome/124.0 Safari/537.36")
+ESPERA_DOMINIO = 1.0
+MAX_PAGINAS = 40
+MAX_BYTES = 60_000_000
+UMBRAL = 5
+EXT_DOC = (".pdf", ".xlsx", ".xls", ".docx", ".doc")
+_RE_TEMA = re.compile(r"pecuniari|matricula|tarifa|valores|costos|precios|inversion|acuerdos?|resoluci|normativ|"
+                      r"transparencia|financ|admisiones|secretaria general|documentos institucionales|consejo")
+_RE_EXCLUIR = re.compile(r"facebook|twitter|instagram|youtube|linkedin|whatsapp|mailto:|tel:|javascript:|\.(?:jpe?g|png|gif|"
+                         r"svg|webp|mp4|mp3|zip|css|js)(?:\?|$)")
+
+
+# ---------------------------------------------------------------- HTML y puntaje
+
+class _Enlaces(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.enlaces: list[tuple[str, str]] = []
+        self._href = None
+        self._texto: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            a = dict(attrs)
+            self._href = a.get("href")
+            self._texto = [a.get("title") or "", a.get("aria-label") or ""]
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._texto.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href:
+            self.enlaces.append((self._href, " ".join(" ".join(self._texto).split())))
+            self._href = None
+
+
+def enlaces(html: str, base: str) -> list[tuple[str, str]]:
+    """(url absoluta sin fragmento, texto del enlace) de una página."""
+    p = _Enlaces()
+    try:
+        p.feed(html)
+    except Exception:  # HTML roto: lo leído hasta el error sirve
+        pass
+    out, vistos = [], set()
+    for href, texto in p.enlaces:
+        href = href.strip()
+        if not href or _RE_EXCLUIR.search(href.lower()):
+            continue
+        u = urljoin(base, href).split("#")[0]
+        if u.startswith("http") and u not in vistos:
+            vistos.add(u)
+            out.append((u, texto))
+    return out
+
+
+def es_documento(url: str) -> bool:
+    return urlparse(url).path.lower().endswith(EXT_DOC) or "/download" in url.lower() or "visit.php" in url.lower()
+
+
+def puntaje(url: str, texto: str, anio: int) -> int:
+    """Qué tan probable es que el documento sea el acto de derechos pecuniarios del año."""
+    t = plano(f"{texto} {unquote(urlparse(url).path)}")
+    s = 0
+    if "pecuniari" in t:
+        s += 4
+    if re.search(r"matricula|tarifa|valores|costos|precios", t):
+        s += 2
+    if re.search(r"acuerdo|resolucion|acta|decreto", t):
+        s += 1
+    if str(anio) in t:
+        s += 3
+    elif str(anio - 1) in t:
+        s -= 2  # documento del año anterior (puede ser el acto que rige; puntúa bajo, no se descarta)
+    if re.search(r"reglamento|calendario|politica|estatuto|informe|egresad|beca|convocatoria|grado ", t):
+        s -= 3
+    return s
+
+
+def nombre_archivo(cod: str, anio: int, url: str, ext: str | None = None) -> str:
+    base = Path(unquote(urlparse(url).path)).stem or "documento"
+    slug = re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", plano(base)))[:60].strip("_") or "documento"
+    ext = ext or Path(urlparse(url).path).suffix.lower() or ".pdf"
+    return f"{cod}_{anio}_web_{slug}{ext}"
+
+
+# ---------------------------------------------------------------------- cliente
+
+@dataclass
+class Cliente:
+    espera: float = ESPERA_DOMINIO
+    timeout: int = 30
+    _ultimo: dict = field(default_factory=dict)
+    _robots: dict = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self):
+        import requests
+
+        self.s = requests.Session()
+        self.s.headers.update({"User-Agent": AGENTE, "Accept-Language": "es-CO,es;q=0.9"})
+
+    def _permitido(self, url: str) -> bool:
+        dom = urlparse(url).netloc
+        if dom not in self._robots:
+            rp = robotparser.RobotFileParser()
+            try:
+                r = self.s.get(f"{urlparse(url).scheme}://{dom}/robots.txt", timeout=10)
+                rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+            except Exception:
+                rp.parse([])
+            self._robots[dom] = rp
+        return self._robots[dom].can_fetch(AGENTE, url)
+
+    def _pausa(self, url: str):
+        dom = urlparse(url).netloc
+        with self._lock:
+            esperar = self._ultimo.get(dom, 0) + self.espera - time.time()
+            self._ultimo[dom] = max(time.time(), self._ultimo.get(dom, 0) + self.espera)
+        if esperar > 0:
+            time.sleep(esperar)
+
+    def get(self, url: str, stream: bool = False, **kw):
+        if not self._permitido(url):
+            raise PermissionError(f"robots.txt no permite {url}")
+        ultimo = None
+        for intento in range(3):
+            self._pausa(url)
+            try:
+                return self.s.get(url, timeout=self.timeout, stream=stream, allow_redirects=True, **kw)
+            except Exception as e:  # red: reintento con espera
+                ultimo = e
+                time.sleep(2 * (intento + 1))
+        raise ultimo
+
+
+# ----------------------------------------------------------------- descubrimiento
+
+def _mismo_sitio(url: str, dominio: str) -> bool:
+    h = urlparse(url).netloc.lower().removeprefix("www.")
+    d = dominio.lower().removeprefix("www.")
+    return h == d or h.endswith("." + d)
+
+
+def _sitemap(cli: Cliente, raiz: str, dominio: str) -> list[str]:
+    urls = []
+    for ruta in ("/sitemap.xml", "/wp-sitemap.xml", "/sitemap_index.xml"):
+        try:
+            r = cli.get(urljoin(raiz, ruta))
+        except Exception:
+            continue
+        if r.status_code != 200 or "<loc>" not in r.text:
+            continue
+        locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.text)
+        subs = [u for u in locs if u.endswith(".xml")][:15]
+        for s in subs:
+            try:
+                rs = cli.get(s)
+                locs += re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", rs.text) if rs.status_code == 200 else []
+            except Exception:
+                pass
+        urls += [u for u in locs if not u.endswith(".xml") and _mismo_sitio(u, dominio)]
+        break
+    return urls
+
+
+def _wordpress_medios(cli: Cliente, raiz: str, anio: int) -> list[tuple[str, str]]:
+    out = []
+    for termino in ("pecuniarios", "matricula", "tarifas", "derechos", str(anio)):
+        url = urljoin(raiz, f"/wp-json/wp/v2/media?search={termino}&per_page=100&after={anio - 1}-06-01T00:00:00")
+        try:
+            r = cli.get(url)
+            datos = r.json() if r.status_code == 200 and r.text.lstrip().startswith("[") else []
+        except Exception:
+            datos = []
+        for x in datos:
+            if isinstance(x, dict) and x.get("source_url"):
+                titulo = (x.get("title") or {}).get("rendered", "") if isinstance(x.get("title"), dict) else ""
+                out.append((x["source_url"], f"{titulo} {x.get('date', '')[:10]}"))
+    return out
+
+
+def descubrir(cli: Cliente, dominio: str, semillas: list[str], anio: int, max_paginas: int = MAX_PAGINAS,
+              log=print) -> tuple[list[dict], list[str]]:
+    """Recorre el sitio y devuelve (documentos candidatos con puntaje, páginas visitadas)."""
+    raiz = f"https://{dominio.removeprefix('https://').removeprefix('http://').strip('/')}/"
+    docs: dict[str, dict] = {}
+    cola = [(u, 0, "semilla") for u in semillas if u] + [(raiz, 0, "inicio")]
+    try:
+        cola += [(u, 1, "sitemap") for u in _sitemap(cli, raiz, dominio) if _RE_TEMA.search(plano(unquote(u)))][:30]
+    except Exception:
+        pass
+    visitadas: list[str] = []
+    vistas = set()
+    while cola and len(visitadas) < max_paginas:
+        url, prof, origen = cola.pop(0)
+        if url in vistas:
+            continue
+        vistas.add(url)
+        if es_documento(url):
+            docs.setdefault(url, {"URL": url, "TEXTO": origen, "PAGINA_ORIGEN": "", "PUNTAJE": puntaje(url, origen, anio)})
+            continue
+        try:
+            r = cli.get(url)
+        except Exception as e:
+            log(f"   {url}: {type(e).__name__}")
+            continue
+        tipo = r.headers.get("Content-Type", "")
+        if r.status_code != 200 or "html" not in tipo:
+            if r.status_code == 200 and any(x in tipo for x in ("pdf", "spreadsheet", "excel", "msword")):
+                docs.setdefault(url, {"URL": url, "TEXTO": origen, "PAGINA_ORIGEN": "", "PUNTAJE": puntaje(url, origen, anio)})
+            continue
+        visitadas.append(url)
+        for u, texto in enlaces(r.text, r.url):
+            if es_documento(u):
+                p = puntaje(u, texto, anio)
+                if u not in docs or p > docs[u]["PUNTAJE"]:
+                    docs[u] = {"URL": u, "TEXTO": texto[:200], "PAGINA_ORIGEN": r.url, "PUNTAJE": p}
+            elif _mismo_sitio(u, dominio) and prof < 2 and u not in vistas and _RE_TEMA.search(plano(f"{texto} {unquote(u)}")):
+                # primero lo más específico (pecuniarios/matrícula) en la cola
+                prio = 0 if re.search(r"pecuniari|matricula|tarifa", plano(f"{texto} {unquote(u)}")) else 1
+                cola.insert(0, (u, prof + 1, texto[:80])) if prio == 0 else cola.append((u, prof + 1, texto[:80]))
+    if "wp-content" in " ".join(visitadas + list(docs)) or not visitadas:
+        for u, texto in _wordpress_medios(cli, raiz, anio):
+            p = puntaje(u, texto, anio)
+            if u not in docs or p > docs[u]["PUNTAJE"]:
+                docs[u] = {"URL": u, "TEXTO": texto[:200], "PAGINA_ORIGEN": "wp-json/media", "PUNTAJE": p}
+    return sorted(docs.values(), key=lambda d: -d["PUNTAJE"]), visitadas
+
+
+# ---------------------------------------------------------------------- descarga
+
+_EXT_TIPO = {"pdf": ".pdf", "spreadsheetml": ".xlsx", "ms-excel": ".xls", "wordprocessingml": ".docx", "msword": ".doc"}
+
+
+def descargar(cli: Cliente, url: str, destino_dir: Path, cod: str, anio: int) -> dict:
+    """Descarga un documento a destino_dir. Devuelve {ARCHIVO, SHA256, BYTES, ESTADO_DESCARGA}."""
+    try:
+        r = cli.get(url, stream=True)
+    except Exception as e:
+        return {"ESTADO_DESCARGA": f"ERROR {type(e).__name__}"}
+    if r.status_code != 200:
+        return {"ESTADO_DESCARGA": f"HTTP {r.status_code}"}
+    tipo = r.headers.get("Content-Type", "").lower()
+    if "html" in tipo:
+        return {"ESTADO_DESCARGA": "NO_ES_DOCUMENTO"}
+    ext = next((e for k, e in _EXT_TIPO.items() if k in tipo), None)
+    datos = b""
+    for trozo in r.iter_content(1 << 16):
+        datos += trozo
+        if len(datos) > MAX_BYTES:
+            return {"ESTADO_DESCARGA": "DEMASIADO_GRANDE"}
+    if datos[:4] == b"%PDF":
+        ext = ".pdf"
+    sha = hashlib.sha256(datos).hexdigest()
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    nombre = nombre_archivo(cod, anio, r.url, ext)
+    f = destino_dir / nombre
+    if f.exists() and hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+        k = 2
+        while (destino_dir / f"{f.stem}_v{k}{f.suffix}").exists():
+            k += 1
+        f = destino_dir / f"{f.stem}_v{k}{f.suffix}"   # versión nueva publicada en la misma URL
+    if not f.exists():
+        f.write_bytes(datos)
+    return {"ARCHIVO": f.name, "SHA256": sha, "BYTES": len(datos), "ESTADO_DESCARGA": "OK",
+            "ULTIMA_MODIFICACION": r.headers.get("Last-Modified", "")}
+
+
+# ------------------------------------------------------------------------ corrida
+
+def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, max_docs: int = 8,
+           hilos: int = 6, log=print) -> pd.DataFrame:
+    """instituciones: CODIGO_INSTITUCION, INSTITUCION, DOMINIO, URL_PAGINA (opcional), PRIORIDAD.
+
+    Descarga candidatos a <salida>/_candidatos/<CÓD>-<IES>/<año>/ y registra cada URL vista en
+    <salida>/descargador_urls_<año>.csv. No descarga de nuevo un sha256 ya visto."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    salida.mkdir(parents=True, exist_ok=True)
+    reg_path = salida / f"descargador_urls_{anio}.csv"
+    previo = pd.read_csv(reg_path, sep=";", dtype=str) if reg_path.exists() else pd.DataFrame(columns=["URL", "SHA256"])
+    ya = set(previo.loc[previo.get("ESTADO_DESCARGA", pd.Series(dtype=str)).eq("OK"), "URL"]) if len(previo) else set()
+    cli = Cliente()
+    filas, lock = [], threading.Lock()
+    inst = instituciones.sort_values("PRIORIDAD") if "PRIORIDAD" in instituciones else instituciones
+
+    def una(r):
+        t0 = time.time()
+        cod = str(r.CODIGO_INSTITUCION)
+        carpeta = salida / "_candidatos" / f"{cod}-{re.sub(r'[^A-Z0-9 ]', '', str(r.INSTITUCION).upper()).strip()}" / str(anio)
+        semillas = [u for u in str(getattr(r, "URL_PAGINA", "") or "").split("|") if u.strip().startswith("http")]
+        try:
+            docs, pags = descubrir(cli, str(r.DOMINIO), semillas, anio, log=log)
+        except Exception as e:
+            docs, pags = [], []
+            log(f"   {cod}: error de descubrimiento {e}")
+        locales = []
+        for d in docs:
+            fila = {"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": cod, "DOMINIO": r.DOMINIO, **d}
+            if d["PUNTAJE"] >= UMBRAL and len([x for x in locales if x.get("ESTADO_DESCARGA") == "OK"]) < max_docs:
+                if d["URL"] in ya:
+                    fila["ESTADO_DESCARGA"] = "YA_DESCARGADO"
+                else:
+                    fila.update(descargar(cli, d["URL"], carpeta, cod, anio))
+            else:
+                fila["ESTADO_DESCARGA"] = "BAJO_PUNTAJE"
+            locales.append(fila)
+        ok = sum(1 for x in locales if x.get("ESTADO_DESCARGA") == "OK")
+        log(f"{cod} {str(r.INSTITUCION)[:40]}: {len(pags)} páginas, {len(docs)} documentos, {ok} descargados, "
+            f"{time.time() - t0:.0f}s")
+        if not docs:
+            locales.append({"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": cod, "DOMINIO": r.DOMINIO,
+                            "URL": "", "ESTADO_DESCARGA": "SIN_DOCUMENTOS", "PAGINAS_VISITADAS": len(pags)})
+        with lock:
+            filas.extend(locales)
+
+    with ThreadPoolExecutor(hilos) as ex:
+        list(ex.map(una, inst.itertuples()))
+    nuevo = pd.DataFrame(filas)
+    reg = pd.concat([previo, nuevo], ignore_index=True)
+    reg.to_csv(reg_path, sep=";", index=False, encoding="utf-8-sig")
+    return nuevo
+
+
+def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, anio: int,
+             estados_ok: tuple[str, ...] = ("OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE",
+                                            "SIN_FECHA", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES"),
+             log=print) -> pd.DataFrame:
+    """Copia a 01_DOCUMENTOS los candidatos validados como documentos de precios del año.
+    No sobrescribe: si ya existe un archivo con el mismo contenido se omite."""
+    v = validacion_docs[validacion_docs.ESTADO_DOC.isin(estados_ok)]
+    v = v[pd.to_numeric(v.VIGENCIA_DETECTADA, errors="coerce").fillna(anio).astype(int) == anio]
+    existentes = {}
+    for f in documentos.glob(f"*/{anio}/*"):
+        if f.is_file():
+            existentes[hashlib.sha256(f.read_bytes()).hexdigest()] = f
+    out = []
+    for x in v.itertuples():
+        src = candidatos / x.RUTA
+        inst_dir = next(iter(documentos.glob(f"{x.CODIGO_INSTITUCION}-*")), None)
+        destino = (inst_dir or documentos / src.parts[-3]) / str(anio) / src.name
+        sha = hashlib.sha256(src.read_bytes()).hexdigest()
+        if sha in existentes:
+            out.append({"ARCHIVO": src.name, "ESTADO_PROMOCION": "YA_EXISTE", "DESTINO": str(existentes[sha])})
+            continue
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, destino)
+        existentes[sha] = destino
+        out.append({"ARCHIVO": src.name, "ESTADO_PROMOCION": "PROMOVIDO", "DESTINO": str(destino),
+                    "ESTADO_DOC": x.ESTADO_DOC, "ACTO": getattr(x, "ACTO", "")})
+        log(f"   promovido {destino}")
+    return pd.DataFrame(out)

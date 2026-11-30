@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import extraer as _ext
 from .extraer import Cruzador, Programa, plano
 
 # ------------------------------------------------------------------ utilidades
@@ -86,7 +87,7 @@ def escuelaing(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_
     tp = plano(t)
     filas = []
     if "programas de posgrado" in tp and "valor del credito" in tp:
-        m = re.search(r"para el a[nñ]o\s+2026\s+en\s+\$?\s*([\d.,]+)", t)
+        m = re.search(rf"para el a[nñ]o\s+{_ext.ANIO}\s+en\s+\$?\s*([\d.,]+)", t)
         exc = re.search(r"Especializaci[oó]n\s+en\s+(Econom[ií]a\s+para\s+Ingenieros)[^$]*\$\s*([\d.,]+)", t)
         if not m:
             return []
@@ -375,7 +376,7 @@ def ecci(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     filas = []
     for npag, txt in enumerate(paginas_layout(ruta), start=1):
         tp = plano(txt)
-        if "2026" not in tp or not re.search(r"programas (tecnologicos|profesionales|posgrado|especializ|maestr)", tp):
+        if str(_ext.ANIO) not in tp or not re.search(r"programas (tecnologicos|profesionales|posgrado|especializ|maestr)", tp):
             continue
         previo = ""
         modal_pag = "virtual" if re.search(r"\bvirtual", tp[:400]) else "presencial"
@@ -462,7 +463,7 @@ def uam(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     filas = []
     vistos = set()
     for npag, txt in _ocr_psm6(ruta).items():
-        if "MATRICULAS 2026" not in txt.upper().replace("Í", "I"):
+        if f"MATRICULAS {_ext.ANIO}" not in txt.upper().replace("Í", "I"):
             continue
         for linea in txt.splitlines():
             m = re.match(r"^\W*(\d{3,6})\s*[|\[\]l]?\s*([a-záéíóúñ].*)$", linea)
