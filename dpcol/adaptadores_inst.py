@@ -662,8 +662,8 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
         for linea in txt.splitlines():
             pl = _plano_ocr(linea)
             # "ARTÍCULO 40:", "ARúCULO 11.:", "lnúCULO fO"; a veces el número va en el renglón anterior ("20:")
-            ma = re.match(r"^\W*\w{0,3}[uú]?culo\s*([0-9fl][0-9o]{0,2})", plano(linea))
-            if not ma and re.match(r"^\W*\w{0,3}[uú]?culo\b", plano(linea)):
+            ma = re.match(r"^\W*\w{0,5}[uú]?culo\s*([0-9fl][0-9o]{0,2})", plano(linea))
+            if not ma and re.match(r"^\W*\w{0,5}[uú]?culo\b", plano(linea)):
                 ma = re.match(r"^\s*(\d[0-9o]?)\s*[°º]?\s*:?\s*$", previa)
             previa = linea
             if ma:
