@@ -93,8 +93,21 @@ que una parte de los adaptadores falle por cambios de formato: cada fallo queda 
 - **Protección anti‑bots / JavaScript**: Playwright o cola manual, sin evadir protecciones.
 - **Cambios de formato**: los adaptadores se revisan con el control de calidad de cada corrida.
 
-## 5. Decisiones pendientes
+## 5. Decisiones (30-nov-2026)
 
-1. Ejecución programada en el Mac (tarea periódica del sistema) o a demanda.
-2. Alcance: las 80 instituciones del catálogo o todas las de la base.
-3. Envío de solicitudes a Secretarías Generales: quién las firma y desde qué correo.
+1. **Ejecución programada en el Mac**: agente launchd, lunes y jueves 7:10; después del 15 de
+   diciembre solo lunes (`scripts/instalar_programacion.sh`; registros en
+   `03_SALIDAS/<año>/descargador/logs/`). Cada corrida hace `git pull` antes de ejecutar.
+2. **Alcance**: las 80 instituciones de la base, con prioridad. `fuentes/paginas_ies.csv` admite más
+   filas (`PRIORIDAD` > 1) para ampliar con la lista del MEN (datos.gov.co, conjunto n5yy-8nav).
+3. **Solo lo publicado en la web**: no se envían solicitudes a las Secretarías Generales por ahora.
+
+## 6. Estado de implementación
+
+- Fase 0 (año como parámetro): hecha (`extraer.fijar_anio`).
+- Fase 1 (sitios): `fuentes/paginas_ies.csv` con dominio para las 80 (actos 2026 o MEN) y página
+  semilla cuando se conoce.
+- Fase 2 (descargador v1): `python -m dpcol descargar --precios PRECIOS --anio 2027 --base BASE`.
+  Salidas en `03_SALIDAS/<año>/descargador/`: `descargador_urls_<año>.csv` (cada URL vista, puntaje,
+  estado), `_candidatos/`, `validacion_candidatos_<año>.csv`, `resumen_descargador_<año>.csv`.
+  Los candidatos validados como documentos del año se copian a `01_DOCUMENTOS/<CÓD>-<IES>/<año>/`.

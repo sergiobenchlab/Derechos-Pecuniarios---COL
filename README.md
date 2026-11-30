@@ -47,6 +47,10 @@ python -m dpcol panorama-snies --snies 02_BASES/SNIES/Programas.xlsx --base 02_B
     --auditoria 03_SALIDAS/2026/auditoria_completa.csv --validacion 03_SALIDAS/2026/validacion_instituciones_2026.csv \
     --anio 2026 --salida 03_SALIDAS/2026
 
+# Descargar de la web los actos de un año (desde el Mac; ver docs/PLAN_DESCARGADOR_2027.md)
+python -m dpcol descargar --precios PRECIOS --anio 2027 --base PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx
+scripts/instalar_programacion.sh     # corrida programada (launchd): lunes y jueves 7:10
+
 # Organizar documentos fuente (copia; nunca mueve ni borra originales)
 python -m dpcol organizar --fuente PDF --fuente "Derechos Pecuniarios/ULT. COMPILADO" \
     --fuente "Derechos Pecuniarios/DATA_2024::2024" --fuente "Derechos Pecuniarios/data_2023::2023" \
