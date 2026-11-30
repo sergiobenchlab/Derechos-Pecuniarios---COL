@@ -111,3 +111,15 @@ que una parte de los adaptadores falle por cambios de formato: cada fallo queda 
   Salidas en `03_SALIDAS/<año>/descargador/`: `descargador_urls_<año>.csv` (cada URL vista, puntaje,
   estado), `_candidatos/`, `validacion_candidatos_<año>.csv`, `resumen_descargador_<año>.csv`.
   Los candidatos validados como documentos del año se copian a `01_DOCUMENTOS/<CÓD>-<IES>/<año>/`.
+- Fase 3 (JavaScript y cola manual): `dpcol/navegador.py`. Las instituciones sin ningún documento
+  sobre el umbral se reabren con Playwright + Chrome (semillas e inicio, un nivel más en enlaces de
+  matrícula/tarifas). Ante un desafío anti‑bots (Incapsula, Cloudflare, redirección de verificación,
+  captcha) el programa se detiene y la institución queda `ACCESO_PROTEGIDO`. `cola_manual_<año>.csv`
+  dice qué página revisar y qué buscar (`NOTA_MANUAL` en `paginas_ies.csv`); lo descargado a mano se
+  deja en `03_SALIDAS/<año>/descargador/_manual/<CÓD>_<nombre>.pdf` y la siguiente corrida lo valida y
+  lo promueve como cualquier candidato.
+- Fase 4 (corridas periódicas con extracción): la corrida programada termina con
+  `actualizar_extraccion()`: valida `01_DOCUMENTOS/*/<año>/`, extrae precios de esas instituciones
+  (adaptadores incluidos) con el costo SNIES del año previo como referencia de unidad y escribe
+  `03_SALIDAS/<año>/extraccion/` y `validacion_*_<año>.csv`.
+
