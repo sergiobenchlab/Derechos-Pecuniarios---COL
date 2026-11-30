@@ -117,6 +117,15 @@ def _cmd_extraer(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_descargar(a: argparse.Namespace) -> int:
+    from .descargador import ciclo
+
+    res = ciclo(Path(a.precios), a.anio, Path(a.paginas), Path(a.base) if a.base else None,
+                solo=a.solo, log=lambda m: print(m, flush=True))
+    print(res["ESTADO"].value_counts().to_string())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpcol", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -174,6 +183,14 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--panorama", required=True, help="panorama_snies_programas_<año>.csv")
     ex.add_argument("--salida", required=True)
     ex.set_defaults(func=_cmd_extraer)
+
+    dz = sub.add_parser("descargar", help="Busca y descarga de la web los actos del año, valida y promueve")
+    dz.add_argument("--precios", required=True, help="Carpeta PRECIOS (01_DOCUMENTOS, 03_SALIDAS)")
+    dz.add_argument("--anio", type=int, required=True, help="Año de los precios (p. ej. 2027)")
+    dz.add_argument("--paginas", default="fuentes/paginas_ies.csv", help="Sitios por institución")
+    dz.add_argument("--base", help="Base ancha (para contar programas activos en la validación)")
+    dz.add_argument("--solo", nargs="*", help="Códigos de institución")
+    dz.set_defaults(func=_cmd_descargar)
 
     a = ap.parse_args(argv)
     return a.func(a)

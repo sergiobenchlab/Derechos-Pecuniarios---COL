@@ -218,6 +218,14 @@ def descubrir(cli: Cliente, dominio: str, semillas: list[str], anio: int, max_pa
               log=print) -> tuple[list[dict], list[str]]:
     """Recorre el sitio y devuelve (documentos candidatos con puntaje, páginas visitadas)."""
     raiz = f"https://{dominio.removeprefix('https://').removeprefix('http://').strip('/')}/"
+    try:  # dominio viejo que redirige al nuevo (p. ej. tras un cambio de nombre)
+        r0 = cli.get(raiz)
+        nuevo = urlparse(r0.url).netloc.lower().removeprefix("www.")
+        if r0.status_code == 200 and nuevo and not _mismo_sitio(r0.url, dominio):
+            log(f"   {dominio} redirige a {nuevo}")
+            dominio, raiz = nuevo, f"{urlparse(r0.url).scheme}://{urlparse(r0.url).netloc}/"
+    except Exception:
+        pass
     docs: dict[str, dict] = {}
     cola = [(u, 0, "semilla") for u in semillas if u] + [(raiz, 0, "inicio")]
     try:
@@ -385,3 +393,56 @@ def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, 
                     "ESTADO_DOC": x.ESTADO_DOC, "ACTO": getattr(x, "ACTO", "")})
         log(f"   promovido {destino}")
     return pd.DataFrame(out)
+
+
+def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None, solo: list[str] | None = None,
+          log=print) -> pd.DataFrame:
+    """Una corrida completa: descubrir y descargar → validar candidatos del año → promover a
+    01_DOCUMENTOS → bitácora (descargas_web.csv) → resumen por institución."""
+    from .desde_ancho import leer_base
+    from .validar_documentos import programas_activos_por_institucion, validar_carpeta
+
+    salida = precios / "03_SALIDAS" / str(anio) / "descargador"
+    inst = pd.read_csv(paginas_csv, sep=";", dtype=str).fillna("")
+    if solo:
+        inst = inst[inst.CODIGO_INSTITUCION.isin(solo)]
+    inst["PRIORIDAD"] = pd.to_numeric(inst.get("PRIORIDAD", 1), errors="coerce").fillna(9)
+    vistos = correr(precios, anio, inst, salida, log=log)
+    candidatos = salida / "_candidatos"
+    programas = programas_activos_por_institucion(leer_base(base)) if base else None
+    if candidatos.exists() and any(candidatos.glob(f"*/{anio}/*")):
+        docs, _ = validar_carpeta(candidatos, anio, carpetas_anio=(anio,), programas_por_inst=programas,
+                                  cache=precios / "03_SALIDAS" / "_texto_documentos")
+    else:
+        docs = pd.DataFrame(columns=["CODIGO_INSTITUCION", "ARCHIVO", "RUTA", "ESTADO_DOC", "VIGENCIA_DETECTADA"])
+    docs.to_csv(salida / f"validacion_candidatos_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
+    prom = promover(docs, candidatos, precios / "01_DOCUMENTOS", anio, log=log) if len(docs) else pd.DataFrame()
+    # bitácora de lo que entra a 01_DOCUMENTOS
+    if len(prom) and (prom.ESTADO_PROMOCION == "PROMOVIDO").any():
+        reg = pd.read_csv(salida / f"descargador_urls_{anio}.csv", sep=";", dtype=str)
+        bit = []
+        for x in prom[prom.ESTADO_PROMOCION == "PROMOVIDO"].itertuples():
+            u = reg[reg.ARCHIVO == x.ARCHIVO].tail(1)
+            bit.append({"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": x.ARCHIVO.split("_")[0],
+                        "URL": u.URL.iat[0] if len(u) else "", "ARCHIVO": Path(x.DESTINO).name,
+                        "SHA256": u.SHA256.iat[0] if len(u) else "", "DESCRIPCION": f"descargador {anio}: {x.ACTO}"})
+        f = precios / "03_SALIDAS" / "descargas_web.csv"
+        pd.DataFrame(bit).to_csv(f, sep=";", index=False, header=not f.exists(), mode="a", encoding="utf-8")
+    # resumen por institución
+    filas = []
+    for r in inst.itertuples():
+        v = vistos[vistos.CODIGO_INSTITUCION == r.CODIGO_INSTITUCION] if len(vistos) else vistos
+        d = docs[docs.CODIGO_INSTITUCION.astype(str) == r.CODIGO_INSTITUCION] if len(docs) else docs
+        en_docs = list((precios / "01_DOCUMENTOS").glob(f"{r.CODIGO_INSTITUCION}-*/{anio}/*"))
+        validos = d[d.ESTADO_DOC.isin(["OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE",
+                                       "SIN_FECHA", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES"])] if len(d) else d
+        estado = ("DOCUMENTO_DEL_ANIO" if en_docs else "CANDIDATOS_SIN_ACTO" if len(d) else
+                  "SIN_DOCUMENTOS_RELEVANTES" if len(v) else "SIN_ACCESO")
+        filas.append({"CODIGO_INSTITUCION": r.CODIGO_INSTITUCION, "INSTITUCION": r.INSTITUCION, "DOMINIO": r.DOMINIO,
+                      "DOCUMENTOS_VISTOS": int(v.URL.astype(bool).sum()) if len(v) else 0,
+                      "DESCARGADOS": int((v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "OK").sum()) if len(v) else 0,
+                      "CANDIDATOS_VALIDADOS": len(d), "VALIDOS_DEL_ANIO": len(validos),
+                      "ARCHIVOS_EN_01_DOCUMENTOS": len(en_docs), "ESTADO": estado})
+    res = pd.DataFrame(filas)
+    res.to_csv(salida / f"resumen_descargador_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
+    return res
