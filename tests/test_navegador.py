@@ -55,3 +55,16 @@ def test_navegador_lee_enlaces_armados_con_javascript(tmp_path):
         nav.cerrar()
     assert estado == "OK"
     assert ("https://ies.edu.co/docs/acuerdo-pecuniarios-2027.pdf", "Acuerdo 2027") in enl
+
+
+def test_recorrido_aislado_y_tiempo_limite(tmp_path):
+    pytest.importorskip("playwright")
+    html = tmp_path / "p.html"
+    html.write_text("<a href='https://ies.edu.co/f/derechos-pecuniarios-2027.pdf'>Acuerdo 2027</a>")
+    enl, estado, vistas = nv.recorrer_con_navegador([html.as_uri()], "ies.edu.co", dz.AGENTE, max_paginas=1)
+    if estado.startswith("ERROR") or estado == "TIEMPO_AGOTADO" and not vistas:
+        pytest.skip(f"sin navegador: {estado}")
+    assert estado == "OK"
+    assert any(h.endswith("derechos-pecuniarios-2027.pdf") for h, t, p in enl)
+    _, estado, _ = nv.recorrer_con_navegador([html.as_uri()], "ies.edu.co", dz.AGENTE, limite_s=0.5)
+    assert estado == "TIEMPO_AGOTADO"

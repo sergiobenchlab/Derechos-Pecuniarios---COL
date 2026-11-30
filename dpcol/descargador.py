@@ -344,62 +344,41 @@ def _carpeta_inst(salida: Path, cod: str, institucion: str, anio: int) -> Path:
 def _segundo_intento_navegador(cli: Cliente, inst: pd.DataFrame, filas: list[dict], salida: Path, anio: int,
                                ya: set, max_docs: int, log=print) -> list[dict]:
     """Instituciones sin ningún documento sobre el umbral: se abren sus páginas semilla y su inicio en
-    un navegador (enlaces armados con JavaScript), con un nivel más de profundidad en enlaces temáticos.
-    Si aparece un desafío anti‑bots se detiene y la institución queda como ACCESO_PROTEGIDO."""
-    from .navegador import Navegador
+    un navegador (enlaces armados con JavaScript), con un nivel más en enlaces temáticos. Cada
+    institución corre en un proceso aparte con tiempo límite. Si aparece un desafío anti‑bots se
+    detiene y la institución queda como ACCESO_PROTEGIDO."""
+    from .navegador import recorrer_con_navegador
 
     con_algo = {f["CODIGO_INSTITUCION"] for f in filas if float(f.get("PUNTAJE") or -99) >= UMBRAL}
     pendientes = [r for r in inst.itertuples() if str(r.CODIGO_INSTITUCION) not in con_algo
                   and str(r.DOMINIO).removeprefix("www.") not in cli.protegidos]
-    if not pendientes:
-        return []
-    try:
-        nav = Navegador(AGENTE)
-    except Exception as e:
-        log(f"   navegador no disponible: {e}")
-        return []
     nuevas = []
-    try:
-        for r in pendientes:
-            cod = str(r.CODIGO_INSTITUCION)
-            semillas = [u for u in re.split(r"[|\s]+", str(getattr(r, "URL_PAGINA", "") or "")) if u.startswith("http")]
-            cola = (semillas + [f"https://www.{str(r.DOMINIO).removeprefix('www.')}/"])[:4]
-            vistas, docs, estado = set(), {}, "OK"
-            while cola and len(vistas) < 8:
-                u = cola.pop(0)
-                if u in vistas:
-                    continue
-                vistas.add(u)
-                if not cli._permitido(u):
-                    continue
-                cli._pausa(u)
-                enl, estado = nav.renderizar_enlaces(u)
-                if estado == "DESAFIO":
-                    cli.protegidos.add(str(r.DOMINIO).removeprefix("www."))
-                    log(f"   {cod}: desafío anti-bots en {u}; pasa a la cola manual")
-                    break
-                for h, t in enl:
-                    if es_documento(h):
-                        p = puntaje(h, t, anio)
-                        if h not in docs or p > docs[h]["PUNTAJE"]:
-                            docs[h] = {"URL": h, "TEXTO": t[:200], "PAGINA_ORIGEN": u + " (navegador)", "PUNTAJE": p}
-                    elif _mismo_sitio(h, str(r.DOMINIO)) and re.search(r"pecuniari|matricula|tarifa|valores",
-                                                                         plano(f"{t} {unquote(h)}")):
-                        cola.append(h)
-            ok = 0
-            for d in sorted(docs.values(), key=lambda x: -x["PUNTAJE"]):
-                fila = {"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": cod, "DOMINIO": r.DOMINIO, **d}
-                if d["PUNTAJE"] >= UMBRAL and ok < max_docs:
-                    fila.update({"ESTADO_DESCARGA": "YA_DESCARGADO"} if d["URL"] in ya else
-                                descargar(cli, d["URL"], _carpeta_inst(salida, cod, r.INSTITUCION, anio), cod, anio))
-                    ok += fila.get("ESTADO_DESCARGA") == "OK"
-                else:
-                    fila["ESTADO_DESCARGA"] = "BAJO_PUNTAJE"
-                nuevas.append(fila)
-            log(f"{cod} (navegador): {len(vistas)} páginas, {len(docs)} documentos, {ok} descargados"
-                + (" | DESAFÍO" if estado == "DESAFIO" else ""))
-    finally:
-        nav.cerrar()
+    for r in pendientes:
+        t0 = time.time()
+        cod = str(r.CODIGO_INSTITUCION)
+        semillas = [u for u in re.split(r"[|\s]+", str(getattr(r, "URL_PAGINA", "") or "")) if u.startswith("http")]
+        urls = (semillas + [f"https://www.{str(r.DOMINIO).removeprefix('www.')}/"])[:4]
+        enl, estado, vistas = recorrer_con_navegador(urls, str(r.DOMINIO), AGENTE)
+        if estado == "DESAFIO":
+            cli.protegidos.add(str(r.DOMINIO).removeprefix("www."))
+        docs = {}
+        for h, t, pag in enl:
+            if es_documento(h):
+                p = puntaje(h, t, anio)
+                if h not in docs or p > docs[h]["PUNTAJE"]:
+                    docs[h] = {"URL": h, "TEXTO": t[:200], "PAGINA_ORIGEN": pag + " (navegador)", "PUNTAJE": p}
+        ok = 0
+        for d in sorted(docs.values(), key=lambda x: -x["PUNTAJE"]):
+            fila = {"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": cod, "DOMINIO": r.DOMINIO, **d}
+            if d["PUNTAJE"] >= UMBRAL and ok < max_docs:
+                fila.update({"ESTADO_DESCARGA": "YA_DESCARGADO"} if d["URL"] in ya else
+                            descargar(cli, d["URL"], _carpeta_inst(salida, cod, r.INSTITUCION, anio), cod, anio))
+                ok += fila.get("ESTADO_DESCARGA") == "OK"
+            else:
+                fila["ESTADO_DESCARGA"] = "BAJO_PUNTAJE"
+            nuevas.append(fila)
+        log(f"{cod} (navegador): {len(vistas)} páginas, {len(docs)} documentos, {ok} descargados, "
+            f"{time.time() - t0:.0f}s" + ("" if estado == "OK" else f" | {estado}"))
     return nuevas
 
 

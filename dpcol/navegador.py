@@ -92,3 +92,62 @@ def incorporar_manuales(salida: Path, candidatos: Path, anio: int, carpetas_inst
         n += 1
         log(f"   manual incorporado: {g.name}")
     return n
+
+
+# ------------------------------------------------- recorrido aislado con tiempo límite
+
+def _recorrer_hijo(urls: list[str], dominio: str, agente: str, max_paginas: int, cola_salida) -> None:
+    """Corre en un proceso hijo: un navegador recorre las semillas y, un nivel más, los enlaces de
+    matrícula/tarifas del mismo sitio. Envía (enlaces [(href, texto, página)], estado, páginas)."""
+    from urllib import robotparser
+    from urllib.parse import unquote, urlparse
+
+    rp = robotparser.RobotFileParser()
+    try:
+        import requests
+        r = requests.get(f"https://{urlparse(urls[0]).netloc}/robots.txt", headers={"User-Agent": agente}, timeout=8)
+        rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+    except Exception:
+        rp.parse([])
+    d = dominio.removeprefix("www.")
+    nav = Navegador(agente)
+    salida, estado, vistas, cola = [], "OK", [], list(urls)
+    try:
+        while cola and len(vistas) < max_paginas:
+            u = cola.pop(0)
+            if u in vistas or not rp.can_fetch(agente, u):
+                continue
+            vistas.append(u)
+            enl, est = nav.renderizar_enlaces(u)
+            if est == "DESAFIO":
+                estado = "DESAFIO"
+                break
+            for h, t in enl:
+                salida.append((h, t, u))
+                host = urlparse(h).netloc.lower().removeprefix("www.")
+                if (host == d or host.endswith("." + d)) and re.search(
+                        r"pecuniari|matricula|tarifa|valores", plano(f"{t} {unquote(h)}")) and h not in vistas:
+                    cola.append(h)
+    finally:
+        nav.cerrar()
+    cola_salida.put((salida, estado, vistas))
+
+
+def recorrer_con_navegador(urls: list[str], dominio: str, agente: str, max_paginas: int = 6,
+                           limite_s: int = 150) -> tuple[list[tuple[str, str, str]], str, list[str]]:
+    """Recorre en un proceso aparte; si pasa `limite_s` se termina (TIEMPO_AGOTADO) y la corrida sigue."""
+    import multiprocessing as mp
+
+    ctx = mp.get_context("spawn")
+    q = ctx.Queue()
+    p = ctx.Process(target=_recorrer_hijo, args=(urls, dominio, agente, max_paginas, q), daemon=True)
+    p.start()
+    try:
+        res = q.get(timeout=limite_s)
+    except Exception:
+        res = ([], "TIEMPO_AGOTADO", [])
+    p.join(5)
+    if p.is_alive():
+        p.kill()
+        p.join(5)
+    return res
