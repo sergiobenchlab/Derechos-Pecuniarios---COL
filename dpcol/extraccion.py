@@ -19,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from .adaptadores import ADAPTADORES
+from .adaptadores_inst import ADAPTADORES_INST, EXCLUSIVOS
 from .desde_ancho import leer_base
 from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas,
                       extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
@@ -27,13 +28,19 @@ from .maestro import cargar_maestro, cargar_periodos
 from .normalizar import normalizar
 
 ESTADOS_USABLES = ["OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE", "SIN_FECHA",
-                   "SIN_ACTO_IDENTIFICADO", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES", "NO_PDF"]
+                   "SIN_ACTO_IDENTIFICADO", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES", "NO_PDF", "FECHA_TARDIA"]
 UMBRAL_CALIDAD = 0.5
 
 
 def _num(v, defecto=0.0) -> float:
     x = a_numero(pd.Series([v])).iat[0]
     return defecto if x != x else x
+
+
+def _paginas_cache(doc, cache: Path) -> list[str]:
+    if not isinstance(doc.SHA256, str) or not (cache / f"{doc.SHA256}.txt").exists():
+        return []
+    return (cache / f"{doc.SHA256}.txt").read_text(encoding="utf-8").split("\n\f<<PAGINA>>\n")
 
 
 def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> list[dict]:
@@ -61,7 +68,7 @@ def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> lis
 
 
 def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Path, panorama_path: Path,
-           salida: Path, log=print) -> pd.DataFrame:
+           salida: Path, log=print, solo: list[str] | None = None) -> pd.DataFrame:
     documentos = precios / "01_DOCUMENTOS"
     cache = precios / "03_SALIDAS" / "_texto_documentos"
     salida.mkdir(parents=True, exist_ok=True)
@@ -76,6 +83,8 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
     pan = pd.read_csv(panorama_path, sep=";", encoding="utf-8-sig", decimal=",", low_memory=False)
 
     todas = []
+    if solo:
+        vi = vi[vi.CODIGO_INSTITUCION.isin([str(x) for x in solo])]
     for k, v in enumerate(vi.itertuples(), start=1):
         t0 = time.time()
         cod = v.CODIGO_INSTITUCION
@@ -85,11 +94,14 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
         filas = []
         docs = d[(d.CODIGO_INSTITUCION == cod) & (d.CARPETA_ANIO == str(anio)) & d.ESTADO_DOC.isin(ESTADOS_USABLES)]
         adaptador = ADAPTADORES.get(str(cod))
+        adaptador_inst = ADAPTADORES_INST.get(str(cod))
         for x in docs.itertuples():
             try:
-                fx = extraer_documento(x, documentos, cache, cruz)
+                fx = [] if str(cod) in EXCLUSIVOS else extraer_documento(x, documentos, cache, cruz)
                 if adaptador and str(x.ARCHIVO).lower().endswith(".pdf"):
                     fx = adaptador(documentos / x.RUTA, cruz) + fx
+                if adaptador_inst:
+                    fx = adaptador_inst(documentos / x.RUTA, cruz, paginas=_paginas_cache(x, cache)) + fx
             except Exception as e:  # un documento ilegible no detiene la corrida
                 log(f"   error en {x.ARCHIVO}: {e}")
                 fx = []

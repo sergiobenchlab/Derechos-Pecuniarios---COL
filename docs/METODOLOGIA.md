@@ -200,5 +200,27 @@ consolidar y quedan con `CRUCE = adaptador_*`.
 | 1818 | UCC | Una resolución por campus con tablas en imagen dentro de páginas con texto → OCR forzado; valor del crédito para estudiantes nuevos (primera columna; 0 = no abre cohorte); cruce restringido al campus del archivo |
 | 4813 | CUN | Ciclos propedéuticos (TÉCNICO / TECNOLÓGICO / PROFESIONAL) con columnas NUEVOS/ANTIGUOS; cada ciclo se asigna al programa del nivel correspondiente |
 
+Segunda tanda (`dpcol/adaptadores_inst.py`). Son **exclusivos**: reemplazan la extracción
+genérica de la institución, que asignaba valores equivocados (p. ej. un valor único a todo).
+Reciben también el texto en caché del documento; los de tablas escaneadas repiten el OCR con
+segmentación por renglón (`--psm 6`, 300 dpi). Los montos se leen con `dinero()`, tolerante a
+separadores de OCR ("10.144,100", "16 580 000", "4'370.822").
+
+| Código | Institución | Regla |
+|---|---|---|
+| 2811 | Escuela Colombiana de Ingeniería | Posgrado: valor único del crédito (con la excepción que nombre el acto). Pregrado: la tabla por categoría es ilegible; se usa la matrícula máxima por área que fija el acto (ingenierías / economía y administración / matemáticas) |
+| 2813 | EIA | Nombre del programa y valor "$ NN NNN NNN" en renglones separados; se excluyen "otros derechos" |
+| 4702 | FESSANJOSE | Valor de matrícula único para todos los programas |
+| 4710 | TecMD | Único valor de matrícula publicado (programas con registro calificado 2023–2024) aplicado a todos; queda marcado en el cruce |
+| 2704 | CESA | Acta sin tabla; la tabla viene en el XLSX anexo por bloques (programa / "Valor ..." 2025, 2026); unidad según la etiqueta (semestre, programa, cuatrimestre) |
+| 2712 | Konrad Lorenz | Bloques "a) Programa de X:" con 2025 → 2026 por cohorte; se toma 2026 de estudiantes nuevos |
+| 2720 | Juan de Castellanos | Texto corrido "($valor) para los estudiantes del programa de NOMBRE" |
+| 2744 | CESMAG | Valor del crédito 2026; si la columna es ilegible se calcula 2025 × (1 + incremento total del renglón), redondeado a mil |
+| 2728 | Areandina | Tabla sede/nivel/modalidad/programa/código Banner/semestre leída por coordenadas, anclada en el código; valor del primer semestre disponible |
+| 5802 | ECCI | Renglones programa + valores; se toma la matrícula 2026 (último valor ≥ 1 M), con modalidad según el título de la página |
+| 2709 | San Martín | Solo artículos de matrícula: presencial por sede (encabezado "SEDE X") y a distancia por programa y ciudad |
+| 1825 | Autónoma de Manizales | Tabla sin acto (OCR por renglón); cruce por código SNIES; valor de jornada diurna |
+| 1812 | Medellín | Pregrado: promedio de las escalas socioeconómicas de la facultad (criterio de la base), solo con ≥ 5 escalas legibles. Posgrado: valor del crédito por nivel y área de conocimiento |
+
 Casos sin adaptador por ser de unidad y no de extracción: Sergio Arboleda (valor por crédito de
 especializaciones; SNIES y la base registran el valor anual como si fuera semestral).
