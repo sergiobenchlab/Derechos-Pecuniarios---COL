@@ -413,6 +413,27 @@ def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, 
     return pd.DataFrame(out)
 
 
+def depurar_candidatos(salida: Path, anio: int, log=print) -> int:
+    """Retira de _candidatos los archivos que con las reglas de puntaje vigentes ya no pasan el umbral
+    (p. ej. descargados por una versión anterior del descargador). Devuelve cuántos retiró."""
+    reg_path = salida / f"descargador_urls_{anio}.csv"
+    if not reg_path.exists():
+        return 0
+    reg = pd.read_csv(reg_path, sep=";", dtype=str).fillna("")
+    reg = reg[reg.get("ARCHIVO", pd.Series("", index=reg.index)) != ""]
+    mejor = {}
+    for x in reg.itertuples():
+        mejor[x.ARCHIVO] = max(mejor.get(x.ARCHIVO, -99), puntaje(x.URL, x.TEXTO, anio))
+    n = 0
+    for f in (salida / "_candidatos").glob(f"*/{anio}/*"):
+        if f.name in mejor and mejor[f.name] < UMBRAL:
+            f.unlink()
+            n += 1
+    if n:
+        log(f"   {n} candidatos retirados por puntaje bajo con las reglas vigentes")
+    return n
+
+
 def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None, solo: list[str] | None = None,
           log=print) -> pd.DataFrame:
     """Una corrida completa: descubrir y descargar → validar candidatos del año → promover a
@@ -427,6 +448,7 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
     inst["PRIORIDAD"] = pd.to_numeric(inst.get("PRIORIDAD", 1), errors="coerce").fillna(9)
     vistos = correr(precios, anio, inst, salida, log=log)
     candidatos = salida / "_candidatos"
+    depurar_candidatos(salida, anio, log=log)
     programas = programas_activos_por_institucion(leer_base(base)) if base else None
     if candidatos.exists() and any(candidatos.glob(f"*/{anio}/*")):
         docs, _ = validar_carpeta(candidatos, anio, carpetas_anio=(anio,), programas_por_inst=programas,
