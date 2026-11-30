@@ -139,7 +139,7 @@ class Cliente:
         if dom not in self._robots:
             rp = robotparser.RobotFileParser()
             try:
-                r = self.s.get(f"{urlparse(url).scheme}://{dom}/robots.txt", timeout=10)
+                r = self.s.get(f"{urlparse(url).scheme}://{dom}/robots.txt", timeout=8)
                 rp.parse(r.text.splitlines() if r.status_code == 200 else [])
             except Exception:
                 rp.parse([])
@@ -154,11 +154,11 @@ class Cliente:
         if esperar > 0:
             time.sleep(esperar)
 
-    def get(self, url: str, stream: bool = False, **kw):
+    def get(self, url: str, stream: bool = False, intentos: int = 3, **kw):
         if not self._permitido(url):
             raise PermissionError(f"robots.txt no permite {url}")
         ultimo = None
-        for intento in range(3):
+        for intento in range(intentos):
             self._pausa(url)
             try:
                 return self.s.get(url, timeout=self.timeout, stream=stream, allow_redirects=True, **kw)
@@ -217,15 +217,27 @@ def _wordpress_medios(cli: Cliente, raiz: str, anio: int) -> list[tuple[str, str
 def descubrir(cli: Cliente, dominio: str, semillas: list[str], anio: int, max_paginas: int = MAX_PAGINAS,
               log=print) -> tuple[list[dict], list[str]]:
     """Recorre el sitio y devuelve (documentos candidatos con puntaje, páginas visitadas)."""
-    raiz = f"https://{dominio.removeprefix('https://').removeprefix('http://').strip('/')}/"
-    try:  # dominio viejo que redirige al nuevo (p. ej. tras un cambio de nombre)
-        r0 = cli.get(raiz)
-        nuevo = urlparse(r0.url).netloc.lower().removeprefix("www.")
-        if r0.status_code == 200 and nuevo and not _mismo_sitio(r0.url, dominio):
-            log(f"   {dominio} redirige a {nuevo}")
-            dominio, raiz = nuevo, f"{urlparse(r0.url).scheme}://{urlparse(r0.url).netloc}/"
-    except Exception:
-        pass
+    dominio = dominio.removeprefix("https://").removeprefix("http://").strip("/").removeprefix("www.")
+    raiz = None
+    # variantes: algunos sitios solo responden con www, o solo por http
+    for cand in (f"https://{dominio}/", f"https://www.{dominio}/", f"http://www.{dominio}/", f"http://{dominio}/"):
+        try:
+            r0 = cli.get(cand, intentos=1)
+        except Exception:
+            continue
+        if r0.status_code < 400:
+            raiz = f"{urlparse(r0.url).scheme}://{urlparse(r0.url).netloc}/"
+            nuevo = urlparse(r0.url).netloc.lower().removeprefix("www.")
+            if nuevo and not _mismo_sitio(r0.url, dominio):  # dominio viejo que redirige al nuevo
+                log(f"   {dominio} redirige a {nuevo}")
+                dominio = nuevo
+            break
+    if raiz is None:
+        log(f"   {dominio}: el sitio no responde")
+        semillas_ok = [u for u in semillas if u]
+        if not semillas_ok:
+            return [], []
+        raiz = f"https://{dominio}/"
     docs: dict[str, dict] = {}
     cola = [(u, 0, "semilla") for u in semillas if u] + [(raiz, 0, "inicio")]
     try:
@@ -331,7 +343,7 @@ def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, 
         t0 = time.time()
         cod = str(r.CODIGO_INSTITUCION)
         carpeta = salida / "_candidatos" / f"{cod}-{re.sub(r'[^A-Z0-9 ]', '', str(r.INSTITUCION).upper()).strip()}" / str(anio)
-        semillas = [u for u in str(getattr(r, "URL_PAGINA", "") or "").split("|") if u.strip().startswith("http")]
+        semillas = [u for u in re.split(r"[|\s]+", str(getattr(r, "URL_PAGINA", "") or "")) if u.startswith("http")]
         try:
             docs, pags = descubrir(cli, str(r.DOMINIO), semillas, anio, log=log)
         except Exception as e:
