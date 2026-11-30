@@ -273,8 +273,10 @@ def _corregir_dolar_ocr(linea: str, doc_usa_dolar: bool) -> str:
 
 
 def _limpiar_nombre(nombre: str) -> str:
-    # quita números sueltos al final (créditos o semestres antes del valor) y signos
-    return re.sub(r"(?:\s+\d{1,3}){1,2}\s*$", "", nombre.strip(" |:-$\t")).strip()
+    # quita números sueltos al final (créditos o semestres antes del valor), códigos internos al inicio
+    # ("PO013 Psiquiatría", "PO0I! Ginecología": letras + dígitos, con ruido de OCR) y signos
+    nombre = re.sub(r"^\W*[A-Z]{1,3}[0-9OIl!]{2,5}\W+(?=[A-ZÁÉÍÓÚÑ])", "", nombre.strip())
+    return re.sub(r"(?:\s+\d{1,3}){1,2}\s*$", "", nombre.strip(" |:-$\t—")).strip()
 
 
 _RE_FILA_SEMESTRE = re.compile(r"(?:semestres?\s*)?(?:[ivx]{1,5}|\d{1,2})(?:\s+(?:al?\s+)?(?:[ivx]{1,5}|\d{1,2}))?(?:\s*semestres?)?")
@@ -282,10 +284,19 @@ _RE_COHORTE_NUEVOS = re.compile(r"a partir del?\s*(?:ano\s*)?20\d\d|estudiantes?
 _RE_COHORTE_ANTIGUOS = re.compile(r"hasta el\s*(?:ano\s*)?20\d\d|durante el\s*(?:ano\s*)?20\d\d|antiguos")
 
 
-def _valor_linea(linea: str, vals: list[float]) -> float:
+def columnas_anio_previo_y_objetivo(texto: str) -> bool:
+    """La página tiene encabezado con el año anterior y el objetivo, en ese orden ("2026 ($) 2027 ($)")."""
+    return bool(re.search(rf"\b{ANIO - 1}\b[^\n]{{0,60}}\b{ANIO}\b", texto or ""))
+
+
+def _valor_linea(linea: str, vals: list[float], columnas_anio: bool = False) -> float:
     """Elige el valor del año objetivo en una línea con varios montos.
     'valor 2025 | 5,51% | valor 2026' -> el monto después del último %; si no hay
-    monto después, el mayor entre pares con razón 1,00-1,20 (valor incrementado)."""
+    monto después, el mayor entre pares con razón 1,00-1,20 (valor incrementado).
+    Sin %: si la página tiene columnas "año anterior | año objetivo", el segundo valor
+    cuando es un incremento razonable del primero."""
+    if "%" not in linea and columnas_anio and len(vals) >= 2 and 1.0 < vals[1] / vals[0] <= 1.25:
+        return vals[1]
     if "%" in linea:
         cola = linea[linea.rfind("%") + 1:]
         despues = montos(cola)
@@ -322,6 +333,7 @@ def extraer_lineas(paginas: list[str], cruz: Cruzador, metodo: str = "lineas") -
     escala = escala_documento(paginas)
     for npag, txt in enumerate(paginas, start=1):
         lineas = [_RE_ESPACIO_CIFRA.sub(r"\1\2", _corregir_dolar_ocr(l, usa_dolar)) for l in txt.splitlines()]
+        col_anio = columnas_anio_previo_y_objetivo(txt)
         previa = ""
         unidad = unidad_doc
         encabezado_prog: list[Programa] = []   # último programa visto como encabezado (sin montos)
@@ -353,7 +365,7 @@ def extraer_lineas(paginas: list[str], cruz: Cruzador, metodo: str = "lineas") -
             if encabezado_prog and (fila_vertical or (plano(antes) and _RE_FILA_SEMESTRE.fullmatch(plano(antes)))):
                 # fila por semestre bajo el encabezado del programa (El Bosque: "I $ 23.995.000 5,40% $ 23.995.000")
                 filas_encabezado += 1
-                valor = _valor_linea(linea, vals)
+                valor = _valor_linea(linea, vals, col_anio)
                 for p in encabezado_prog:
                     filas.append({"ID_PRGRM": p.id_prgrm, "PRC": valor, "PRD_PRC": unidad, "PAGINA": npag,
                                   "METODO": metodo + ("_miles" if escala != 1 else ""), "CRUCE": "nombre_encabezado",
@@ -385,7 +397,7 @@ def extraer_lineas(paginas: list[str], cruz: Cruzador, metodo: str = "lineas") -
             if not cands:
                 continue
             cohorte = "nuevos" if _RE_COHORTE_NUEVOS.search(lp) else "antiguos" if _RE_COHORTE_ANTIGUOS.search(lp) else ""
-            valor = _valor_linea(linea, vals)
+            valor = _valor_linea(linea, vals, col_anio)
             for p in cands:
                 filas.append({"ID_PRGRM": p.id_prgrm, "PRC": valor, "PRD_PRC": unidad, "PAGINA": npag,
                               "METODO": metodo + ("_miles" if escala != 1 else ""), "CRUCE": tipo, "ENCABEZADO": "",
@@ -427,8 +439,9 @@ def extraer_valor_unico(paginas: list[str], cruz: Cruzador) -> list[dict]:
     for npag, txt in enumerate(paginas, start=1):
         for linea in txt.splitlines():
             lp = plano(linea)
-            if re.search(r"\bmatricula\b|valor de la matricula", lp) and not _EXCLUIR_LINEA.search(lp):
-                v = montos(linea)
+            if re.search(r"\bmatricula\b|valor de la matricula", lp) and not _EXCLUIR_LINEA.search(lp) \
+                    and not re.search(r"credito|exceso|incomplet|adicional|extraordinari", lp):
+                v = [x for x in montos(linea) if x >= 500_000]
                 if v:
                     vals.add(round(v[0], -3))
                     pag_val, txt_val = pag_val or npag, txt_val or linea.strip()

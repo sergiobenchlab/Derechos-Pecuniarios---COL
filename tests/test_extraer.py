@@ -203,3 +203,29 @@ def test_fijar_anio_cambia_columnas_excluidas_y_prioritarias():
     finally:
         extraer.fijar_anio(2026)
     assert extraer._EXCLUIR_COL.search("valor 2025")
+
+
+def test_columnas_anio_previo_y_objetivo_toma_el_segundo_valor():
+    from dpcol import extraer
+    try:
+        extraer.fijar_anio(2027)
+        assert extraer.columnas_anio_previo_y_objetivo("Programa  2026 ($)  2027 ($)")
+        assert extraer._valor_linea("GERONTOLOGIA 4.731.100 5.029.200", [4731100.0, 5029200.0], True) == 5029200.0
+        assert extraer._valor_linea("GERONTOLOGIA 4.731.100 5.029.200", [4731100.0, 5029200.0], False) == 4731100.0
+    finally:
+        extraer.fijar_anio(2026)
+
+
+def test_valor_unico_ignora_renglon_de_credito():
+    from dpcol.extraer import Cruzador, Programa, extraer_valor_unico
+    cruz = Cruzador([Programa(1, None, "ECONOMIA", "", "", "Universitario")])
+    pags = ["Valores para todos los programas.\n(1) crédito académico para matrícula incompleta es de $253.000"]
+    assert extraer_valor_unico(pags, cruz) == []
+
+
+def test_limpiar_nombre_quita_codigo_interno():
+    from dpcol.extraer import _limpiar_nombre
+    assert _limpiar_nombre("PO013 Psiquiatría") == "Psiquiatría"
+    assert _limpiar_nombre("PO0I! Ginecología y Obstetricia") == "Ginecología y Obstetricia"
+    assert _limpiar_nombre("PO028 — |Pediatría") == "Pediatría"
+    assert _limpiar_nombre("ADMINISTRACION DE EMPRESAS 2") == "ADMINISTRACION DE EMPRESAS"
