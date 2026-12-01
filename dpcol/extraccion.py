@@ -37,6 +37,14 @@ def _num(v, defecto=0.0) -> float:
     return defecto if x != x else x
 
 
+def documentos_sin_precios(ruta: Path | None = None) -> set[str]:
+    """Archivos que respaldan el acto pero no se usan para leer precios (fuentes/documentos_sin_precios.csv)."""
+    ruta = ruta or Path(__file__).resolve().parent.parent / "fuentes" / "documentos_sin_precios.csv"
+    if not ruta.exists():
+        return set()
+    return set(pd.read_csv(ruta, sep=";", dtype=str).ARCHIVO.dropna())
+
+
 def _paginas_cache(doc, cache: Path) -> list[str]:
     if not isinstance(doc.SHA256, str) or not (cache / f"{doc.SHA256}.txt").exists():
         return []
@@ -87,6 +95,7 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
     pan = pd.read_csv(panorama_path, sep=";", encoding="utf-8-sig", decimal=",", low_memory=False)
 
     todas = []
+    sin_precios = documentos_sin_precios()
     if solo:
         vi = vi[vi.CODIGO_INSTITUCION.isin([str(x) for x in solo])]
     for k, v in enumerate(vi.itertuples(), start=1):
@@ -99,19 +108,25 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
         docs = d[(d.CODIGO_INSTITUCION == cod) & (d.CARPETA_ANIO == str(anio)) & d.ESTADO_DOC.isin(ESTADOS_USABLES)]
         adaptador = ADAPTADORES.get(str(cod))
         adaptador_inst = ADAPTADORES_INST.get(str(cod))
+        genericas, de_adaptador_inst = [], []
         for x in docs.itertuples():
+            if x.ARCHIVO in sin_precios:
+                continue  # acto que solo respalda (los precios se leen de las tablas oficiales)
             try:
-                fx = [] if str(cod) in EXCLUSIVOS else extraer_documento(x, documentos, cache, cruz)
+                fx = extraer_documento(x, documentos, cache, cruz)
                 if adaptador and str(x.ARCHIVO).lower().endswith(".pdf"):
                     fx = adaptador(documentos / x.RUTA, cruz) + fx
-                if adaptador_inst:
-                    fx = adaptador_inst(documentos / x.RUTA, cruz, paginas=_paginas_cache(x, cache)) + fx
+                fa = adaptador_inst(documentos / x.RUTA, cruz, paginas=_paginas_cache(x, cache)) if adaptador_inst else []
             except Exception as e:  # un documento ilegible no detiene la corrida
                 log(f"   error en {x.ARCHIVO}: {e}")
-                fx = []
-            for r in fx:
+                fx, fa = [], []
+            for r in fx + fa:
                 r["ARCHIVO"] = x.ARCHIVO
-            filas += fx
+            genericas += fx
+            de_adaptador_inst += fa
+        # un adaptador exclusivo reemplaza al genérico solo si encontró precios en los documentos de la
+        # institución (p. ej. el de la UPB lee el formato 2027; en 2026 el genérico sigue funcionando)
+        filas = de_adaptador_inst if (str(cod) in EXCLUSIVOS and de_adaptador_inst) else de_adaptador_inst + genericas
         c = consolidar(filas)
         if not c.empty:
             st = a_staging(c, base, id_prd)

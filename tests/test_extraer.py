@@ -229,3 +229,12 @@ def test_limpiar_nombre_quita_codigo_interno():
     assert _limpiar_nombre("PO0I! Ginecología y Obstetricia") == "Ginecología y Obstetricia"
     assert _limpiar_nombre("PO028 — |Pediatría") == "Pediatría"
     assert _limpiar_nombre("ADMINISTRACION DE EMPRESAS 2") == "ADMINISTRACION DE EMPRESAS"
+
+
+def test_documentos_sin_precios(tmp_path):
+    from dpcol.extraccion import documentos_sin_precios
+    f = tmp_path / "d.csv"
+    f.write_text("ARCHIVO;CODIGO_INSTITUCION;MOTIVO\n1_2026_acta.pdf;1;solo respaldo\n")
+    assert documentos_sin_precios(f) == {"1_2026_acta.pdf"}
+    assert documentos_sin_precios(tmp_path / "no_existe.csv") == set()
+    assert "1712_2026_acta_010_consejo_directivo.pdf" in documentos_sin_precios()
