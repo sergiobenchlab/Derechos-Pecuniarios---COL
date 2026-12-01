@@ -323,3 +323,18 @@ def test_acto_con_fecha_temprana_cuenta_como_completo():
                           "PROGRAMAS_ENCONTRADOS": 50, "PROGRAMAS_ACTIVOS": 60}])
     r = resumen_institucion(docs, 2026).iloc[0]
     assert (r.ESTADO_INSTITUCION, r.TIPO_FUENTE) == ("COMPLETO", "acto_fecha_temprana")
+
+
+def test_extracto_y_certificado_de_acta_cuentan_como_cierre():
+    from dpcol.validar_documentos import _RE_CIERRE_FUERTE
+    from dpcol.extraer import plano
+    assert _RE_CIERRE_FUERTE.search(plano("a los 12 días del mes de diciembre de 2025 y el acta correspondiente reposa "
+                                          "debidamente en los archivos de la institución. CAROLINA Secretaria General (e)"))
+    assert _RE_CIERRE_FUERTE.search(plano("LA SUSCRITA SECRETARIA DEL CONSEJO DIRECTIVO DE LA FUNDACIÓN CERTIFICA Que ..."))
+
+
+def test_norma_del_men_citada_no_es_el_acto():
+    from dpcol.validar_documentos import _RE_NO_ES_ACTO
+    from dpcol.extraer import plano
+    assert _RE_NO_ES_ACTO.search(plano("y en virtud de lo ordenado en la "))
+    assert _RE_NO_ES_ACTO.search(plano("del 27 de septiembre de 2017, que modifica la "))

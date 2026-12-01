@@ -115,7 +115,11 @@ _RE_CIERRE = re.compile(r"(dad[oa] en|comuniquese|publiquese|cumplase|para const
                         r"|el presidente\W+el secretario|presidente\W+secretari[oa]|secretari[oa] general|rector)")
 # señales fuertes de cierre/firma, válidas en cualquier página (actos con anexos después de la firma)
 _RE_CIERRE_FUERTE = re.compile(r"(dad[oa] en|comuniquese|comunicase|cumplase|para constancia|como constancia|firmado digitalmente|cordialmente"
-                               r"|el presidente\W+el secretario)")
+                               r"|el presidente\W+el secretario"
+                               # extractos y certificados de actas: "...el acta correspondiente reposa debidamente en los
+                               # archivos", "se expide la presente certificación", "la suscrita secretaria ... certifica"
+                               r"|reposa (?:debidamente )?en los archivos|se expide (?:la presente|el presente)"
+                               r"|(?:la|el) suscrit[oa] secretari[oa][^\n]{0,80}certifica)")
 # fecha de cierre con el año en letras: "...del mes de noviembre, de dos mil veinticinco (2025)"
 _RE_DADO_LETRAS = re.compile(
     r"(?:dad[oa]|expedid[oa]|firmad[oa]|se expide)\b[^\n]{0,200}?(?:\(?(\d{1,2})\)?\s*)?dias?\W+del?\s+mes\s+de\s+(" + _M + r")"
@@ -125,7 +129,9 @@ _RE_DADO_LETRAS = re.compile(
 _RE_DINERO = re.compile(r"\$\s*\d{1,3}(?:['’]\d{3})?(?:[.,\s]\d{3})+|(?<![\d.,'’])\d{1,3}(?:['’]\d{3})?(?:[.,]\d{3})+(?![\d.,]*\d)")
 _RE_POR_CUAL = re.compile(r"por (?:el|la|medio de la|medio del|medio de el) cual|por medio de la presente|se (?:fija|establece|aprueba|determina)"
                           r"|en uso\s+de\s+sus\s+(?:atribuciones|facultades)|en\s+ejercicio\s+de\s+sus")
-_RE_NO_ES_ACTO = re.compile(r"(personeria|mediante|segun|conforme a|modificad[oa] por|derogad[oa]|reconocid[oa])[^\n]{0,20}$")
+_RE_NO_ES_ACTO = re.compile(r"(personeria|mediante|segun|conforme a|modificad[oa] por|derogad[oa]|reconocid[oa]"
+                            # normas del MEN citadas: "en virtud de lo ordenado en la Resolución 19591", "que modifica la ..."
+                            r"|ordenad[oa] en|establecid[oa] en|de que trata|en cumplimiento de|que modifica|emanada del)[^\n]{0,20}$")
 _RE_INCREMENTO = re.compile(
     r"(?:increment|ajust|actualiz|aument)\w*[^%]{0,160}?\d{1,2}(?:[.,]\d{1,2})?\s*%"
     r"|\(\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\s*\)"
