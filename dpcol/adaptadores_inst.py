@@ -615,14 +615,17 @@ def _plano_ocr(t: str) -> str:
     return plano(t)
 
 
+# prefijo de nivel con ruido de OCR: "esdecializacion", "esoecializacion", "sne ializacion", "i aestria"
+_RE_PREFIJO_NIVEL = re.compile(r"^\W*\S{0,4}\s?\S{0,6}(?:ializaci[oó]n|aestr[ií]a|octorado|ecnolog[ií]a)\s+(?:en\s+)?")
+
+
 def _cruce_difuso(cruz: Cruzador, nombre: str, candidatos: list[Programa], umbral: float = 0.82) -> list[Programa]:
     from difflib import SequenceMatcher
 
-    k = re.sub(r"\b(?:especializacion|maestria|doctorado|tecnologia) (?:en )?", "", _plano_ocr(nombre))
+    k = _RE_PREFIJO_NIVEL.sub("", _plano_ocr(nombre))
     if len(k) < 4:
         return []
-    puntos = sorted(((SequenceMatcher(None, k, re.sub(r"\b(?:especializacion|maestria|doctorado|tecnologia) (?:en )?",
-                                                       "", plano(p.nombre))).ratio(), p) for p in candidatos),
+    puntos = sorted(((SequenceMatcher(None, k, _RE_PREFIJO_NIVEL.sub("", plano(p.nombre))).ratio(), p) for p in candidatos),
                     key=lambda x: -x[0])
     if not puntos or puntos[0][0] < umbral:
         return []
@@ -655,6 +658,9 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
     textos = paginas_layout(ruta)
     if "matricula" not in plano(" ".join(textos[:1])):
         return []
+    # resolución solo de programas virtuales (p. ej. la 2026 "...programas virtuales de pregrado profesional y tecnológico")
+    doc_virtual = bool(re.search(r"programas virtuales|modalidad virtual", plano(" ".join(textos[:1]))[:3000])) and \
+        "presencial" not in plano(" ".join(textos[:1]))[:1500]
     filas = []
     art, credito_seccion = "", False
     for npag, txt in enumerate(textos, start=1):
@@ -693,9 +699,12 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
                             cuerpo, flags=re.I).strip(" -|.")
             if len(nombre) < 4:
                 continue
-            nivel = ("especializacion" if re.search(r"especializ|^e[sd]?[pd]?ec", _plano_ocr(nombre)) or art in {"14", "15", "16"}
-                     else "maestria" if "maestr" in _plano_ocr(nombre) or art in {"17", "18", "19"}
-                     else "tecnologico" if art == "13" else "universitario")
+            pn = _plano_ocr(nombre)
+            nivel = ("especializacion" if re.search(r"ializacion|^e[sd]?[pdo]?ec", pn) or art in {"14", "15", "16"}
+                     else "maestria" if "aestr" in pn or art in {"17", "18", "19"}
+                     else "tecnologico" if art == "13" or re.match(r"\W*\S{0,3}ecnolog", pn) else "universitario")
+            if modal == "presencial" and doc_virtual and not re.search(r"presencial", pl):
+                modal = "virtual"   # documento solo de programas virtuales
             if len(vals) >= 3 and vals[0] > vals[1] > vals[2] and vals[2] < 2_000_000 and vals[1] >= 1_000_000:
                 valor, unidad = vals[1], "Semestral"            # total | semestre | crédito (cualquier artículo)
             elif credito_seccion or art == "8" or (len(vals) == 1 and vals[0] < 2_000_000):
@@ -705,7 +714,7 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
             if unidad == "Semestral" and valor < 1_000_000:
                 continue
             cands = [p for p in cruz.programas if _nivel(p) == nivel]
-            if art in {"10", "13", "19"}:
+            if art in {"10", "13", "19"} or modal == "virtual":
                 cands = [p for p in cands if "virtual" in plano(p.modalidad)] or cands
             else:
                 cands = [p for p in cands if modal[:4] in plano(p.modalidad)] or cands

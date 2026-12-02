@@ -130,3 +130,10 @@ def test_homonimos_uao_hibrida_y_posgrado_virtual():
              ai._fila(cruz.programas[4], 8_000_000, "Semestral", 1, "adaptador_uao_art14", "x")]
     extra = {f["ID_PRGRM"]: f["PRC"] for f in ai.homonimos_uao(filas, cruz)}
     assert extra == {2: 9_000_000, 6: 8_000_000}     # dual y posgrado virtual sí; pregrado virtual no
+
+
+def test_prefijo_de_nivel_con_ruido_ocr():
+    for n in ["esdecializacion en finanzas", "esoecializacion en finanzas", "especializacion en finanzas",
+              "sne ializacion en finanzas"]:
+        assert ai._RE_PREFIJO_NIVEL.sub("", n) == "finanzas", n
+    assert ai._RE_PREFIJO_NIVEL.sub("", "tecnologia en gestion administrativa") == "gestion administrativa"
