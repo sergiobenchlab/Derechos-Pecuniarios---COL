@@ -116,3 +116,17 @@ def test_upb_bloques_con_codigo_snies(monkeypatch):
     monkeypatch.setattr(extraer, "paginas_layout", lambda r: [txt])
     f = ai.upb("x.pdf", cruz)
     assert [(x["PRC"], x["COHORTE"]) for x in f] == [(9009216.0, "antiguos"), (7865888.0, "nuevos")]
+
+
+def test_homonimos_uao_hibrida_y_posgrado_virtual():
+    cruz = _cruz((1, "ARQUITECTURA", "", "Presencial", "Universitario"),
+                 (2, "ARQUITECTURA", "", "Dual", "Universitario"),
+                 (3, "CINE", "", "Presencial", "Universitario"),
+                 (4, "CINE", "", "Virtual", "Universitario"),
+                 (5, "ESPECIALIZACION EN FINANZAS", "", "Presencial", "Especialización universitaria"),
+                 (6, "ESPECIALIZACION EN FINANZAS", "", "Virtual", "Especialización universitaria"))
+    filas = [ai._fila(cruz.programas[0], 9_000_000, "Semestral", 1, "adaptador_uao_art2", "x"),
+             ai._fila(cruz.programas[2], 10_000_000, "Semestral", 1, "adaptador_uao_art2", "x"),
+             ai._fila(cruz.programas[4], 8_000_000, "Semestral", 1, "adaptador_uao_art14", "x")]
+    extra = {f["ID_PRGRM"]: f["PRC"] for f in ai.homonimos_uao(filas, cruz)}
+    assert extra == {2: 9_000_000, 6: 8_000_000}     # dual y posgrado virtual sí; pregrado virtual no

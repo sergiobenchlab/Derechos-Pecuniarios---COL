@@ -696,8 +696,8 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
             nivel = ("especializacion" if re.search(r"especializ|^e[sd]?[pd]?ec", _plano_ocr(nombre)) or art in {"14", "15", "16"}
                      else "maestria" if "maestr" in _plano_ocr(nombre) or art in {"17", "18", "19"}
                      else "tecnologico" if art == "13" else "universitario")
-            if art in {"10", "13", "16", "19"} and len(vals) >= 3:
-                valor, unidad = vals[1], "Semestral"            # total | semestre | crédito
+            if len(vals) >= 3 and vals[0] > vals[1] > vals[2] and vals[2] < 2_000_000 and vals[1] >= 1_000_000:
+                valor, unidad = vals[1], "Semestral"            # total | semestre | crédito (cualquier artículo)
             elif credito_seccion or art == "8" or (len(vals) == 1 and vals[0] < 2_000_000):
                 valor, unidad = vals[-1], "Credito"
             else:
@@ -715,7 +715,32 @@ def uao(ruta: Path, cruz: Cruzador, **_) -> list[dict]:
             coh = "nuevos" if art in {"2", "7"} else ""   # el artículo 4 (nocturno) queda como respaldo
             for p in elegidos:
                 filas.append(_fila(p, valor, unidad, npag, f"adaptador_uao_art{art}", linea.strip(), cohorte=coh))
-    return filas
+    return filas + homonimos_uao(filas, cruz)
+
+
+def homonimos_uao(filas: list[dict], cruz: Cruzador) -> list[dict]:
+    """La resolución fija que un programa en modalidad híbrida (y la dual) vale lo mismo que el mismo programa
+    presencial. En posgrado, la versión virtual sin tabla propia toma el valor del homónimo (criterio de la base).
+    En pregrado virtual no: tiene tabla y precio propios."""
+    con_precio = {f["ID_PRGRM"] for f in filas}
+    por_id = {p.id_prgrm: p for p in cruz.programas}
+    origen: dict[tuple[str, str], dict] = {}
+    for f in filas:
+        p = por_id.get(f["ID_PRGRM"])
+        if p and "presencial" in plano(p.modalidad) and "virtual" not in plano(p.modalidad):
+            origen.setdefault((plano(p.nombre), _nivel(p)), f)
+    extra = []
+    for p in cruz.programas:
+        if p.id_prgrm in con_precio:
+            continue
+        m = plano(p.modalidad)
+        f = origen.get((plano(p.nombre), _nivel(p)))
+        if not f:
+            continue
+        aplica = re.search(r"hibrid|dual", m) or (_posgrado(p) and "virtual" in m)
+        if aplica:
+            extra.append({**f, "ID_PRGRM": p.id_prgrm, "CRUCE": f"{f['CRUCE']}_homonimo_{m.split()[0]}"})
+    return extra
 
 
 ADAPTADORES_INST = {
