@@ -238,3 +238,13 @@ def test_documentos_sin_precios(tmp_path):
     assert documentos_sin_precios(f) == {"1_2026_acta.pdf"}
     assert documentos_sin_precios(tmp_path / "no_existe.csv") == set()
     assert "1712_2026_acta_010_consejo_directivo.pdf" in documentos_sin_precios()
+
+
+def test_columnas_anio_en_renglones_cercanos():
+    from dpcol import extraer
+    try:
+        extraer.fijar_anio(2027)
+        assert extraer.columnas_anio_previo_y_objetivo("Programa\nValor promedio por programa 2026 ($)\nValor promedio por programa 2027 ($)")
+        assert not extraer.columnas_anio_previo_y_objetivo("Acuerdo de 2026.\n" + "texto " * 40 + "\nvigencia 2027")
+    finally:
+        extraer.fijar_anio(2026)
