@@ -286,8 +286,11 @@ _RE_COHORTE_ANTIGUOS = re.compile(r"hasta el\s*(?:ano\s*)?20\d\d|durante el\s*(?
 
 def columnas_anio_previo_y_objetivo(texto: str) -> bool:
     """La página tiene encabezado con el año anterior y el objetivo, en ese orden ("2026 ($) 2027 ($)")."""
-    # en el mismo renglón o en renglones cercanos ("Valor promedio por programa 2026 ($)\nValor ... 2027 ($)")
-    return bool(re.search(rf"\b{ANIO - 1}\b(?:[^\n]{{0,60}}|[\s\S]{{0,90}}?)\b{ANIO}\b", texto or ""))
+    # encabezado de columnas, no un párrafo: los dos años pegados ("2026 2027", "Año 2026 | Año 2027") o separados
+    # solo por un rótulo de columna ("Valor promedio por programa 2026 ($)\nValor promedio por programa 2027 ($)")
+    a, b = ANIO - 1, ANIO
+    return bool(re.search(rf"\b{a}\b\W{{0,12}}(?:a[ñn]o\W{{0,3}})?\b{b}\b", texto or "", re.I)
+                or re.search(rf"\b{a}\s*\(\$\)[^.;]{{0,90}}?\b{b}\s*\(\$\)", texto or ""))
 
 
 def _valor_linea(linea: str, vals: list[float], columnas_anio: bool = False) -> float:

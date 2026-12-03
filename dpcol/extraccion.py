@@ -56,7 +56,7 @@ def ajustar_columna_anio(fila: dict) -> dict:
     """Fila de tabla en un documento con columnas "año anterior | año objetivo" cuyo encabezado quedó en otra
     tabla: si trae dos montos y el segundo es un incremento razonable del primero, el precio es el segundo."""
     vals = montos(fila.get("TEXTO_FILA", ""))
-    if len(vals) >= 2 and fila.get("PRC") == vals[0] and 1.0 < vals[1] / vals[0] <= 1.25:
+    if len(vals) >= 2 and fila.get("PRC") == vals[0] and 1.0 < vals[1] / vals[0] <= 1.15:
         return {**fila, "PRC": vals[1]}
     return fila
 
