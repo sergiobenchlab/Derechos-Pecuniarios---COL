@@ -248,3 +248,11 @@ def test_columnas_anio_en_renglones_cercanos():
         assert not extraer.columnas_anio_previo_y_objetivo("Acuerdo de 2026.\n" + "texto " * 40 + "\nvigencia 2027")
     finally:
         extraer.fijar_anio(2026)
+
+
+def test_ajustar_columna_anio_en_filas_de_tabla():
+    from dpcol.extraccion import ajustar_columna_anio
+    f = {"PRC": 8548900.0, "TEXTO_FILA": "| En Educación * | 8.548.900 | 9.087.500"}
+    assert ajustar_columna_anio(f)["PRC"] == 9087500.0
+    g = {"PRC": 8548900.0, "TEXTO_FILA": "| En Educación | 8.548.900 | 25.000.000"}   # no es un incremento
+    assert ajustar_columna_anio(g)["PRC"] == 8548900.0

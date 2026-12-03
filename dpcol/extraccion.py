@@ -21,7 +21,8 @@ import pandas as pd
 from .adaptadores import ADAPTADORES
 from .adaptadores_inst import ADAPTADORES_INST, EXCLUSIVOS
 from .desde_ancho import leer_base
-from .extraer import (Cruzador, _procesar_tabla, a_staging, consolidar, extraer_lineas, extraer_tablas, fijar_anio,
+from .extraer import (Cruzador, _procesar_tabla, a_staging, columnas_anio_previo_y_objetivo, consolidar, extraer_lineas,
+                      extraer_tablas, fijar_anio, montos,
                       extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
 from .io import a_numero, escribir_csv, leer_csv
 from .maestro import cargar_maestro, cargar_periodos
@@ -51,6 +52,15 @@ def _paginas_cache(doc, cache: Path) -> list[str]:
     return (cache / f"{doc.SHA256}.txt").read_text(encoding="utf-8").split("\n\f<<PAGINA>>\n")
 
 
+def ajustar_columna_anio(fila: dict) -> dict:
+    """Fila de tabla en un documento con columnas "año anterior | año objetivo" cuyo encabezado quedó en otra
+    tabla: si trae dos montos y el segundo es un incremento razonable del primero, el precio es el segundo."""
+    vals = montos(fila.get("TEXTO_FILA", ""))
+    if len(vals) >= 2 and fila.get("PRC") == vals[0] and 1.0 < vals[1] / vals[0] <= 1.25:
+        return {**fila, "PRC": vals[1]}
+    return fila
+
+
 def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> list[dict]:
     f = documentos / doc.RUTA
     ext = f.suffix.lower()
@@ -66,6 +76,8 @@ def extraer_documento(doc, documentos: Path, cache: Path, cruz: Cruzador) -> lis
     pags = (cache / f"{doc.SHA256}.txt").read_text(encoding="utf-8").split("\n\f<<PAGINA>>\n")
     con_texto = _num(doc.PAGINAS_OCR) < max(_num(doc.PAGINAS, 1), 1) * 0.5  # mayoría de páginas con capa de texto
     ft = extraer_tablas(f, cruz) if con_texto else []
+    if any(columnas_anio_previo_y_objetivo(p) for p in pags):
+        ft = [ajustar_columna_anio(r) for r in ft]
     ids = {r["ID_PRGRM"] for r in ft}
     fl = [r for r in extraer_lineas(pags, cruz) if r["ID_PRGRM"] not in ids]
     fy = []
