@@ -452,7 +452,120 @@ def sanmartin(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_)
             for p in cands:
                 filas.append(_fila(p, vals[0], "Semestral", npag, f"adaptador_sanmartin_art{articulo}_{tipo}",
                                    f"{sede or contexto} | {s}"))
+    pags_pos = [i for i, t in enumerate(paginas or [], start=1)
+                if re.search(r"articulo (23|24)\b", plano(t)) and "posgrado" in plano(t)]
+    if pags_pos and Path(ruta).suffix.lower() == ".pdf" and Path(ruta).exists():
+        for npag in pags_pos:
+            lineas, valores = _ocr_posiciones(Path(ruta), npag)
+            for texto, art, valor in filas_tabla_por_posicion(lineas, valores):
+                filas += _cruce_posgrado_sm(texto, valor, _ART_POSGRADO_SM[art], cruz, npag, art)
     return filas
+
+
+# Título segundo del acuerdo: art. 23 = matrícula semestral de posgrado, art. 24 = anual. La tabla es una imagen
+# y cada modo de OCR pierde una fila distinta, así que los valores se ubican por posición vertical.
+_ART_POSGRADO_SM = {"23": "Semestral", "24": "Anual"}
+_CIUDADES_SM = ("bogota", "cali", "puerto colombia", "medellin", "sabaneta", "pasto", "villavicencio", "apartado")
+
+
+def _ocr_posiciones(pdf: Path, npag: int, dpi: int = 300):
+    """Líneas por modo {psm: [(texto, arriba, abajo)]} (4 y 6) y montos (valor, centro_y) de los modos 4, 6 y 11."""
+    import io
+
+    import fitz
+    import pytesseract
+    from PIL import Image
+
+    with fitz.open(pdf) as doc:
+        img = Image.open(io.BytesIO(doc[npag - 1].get_pixmap(dpi=dpi).tobytes("png"))).convert("L")
+    lineas, valores = {}, []
+    for psm in (4, 6, 11):
+        d = pytesseract.image_to_data(img, lang="spa", config=f"--psm {psm}", output_type=pytesseract.Output.DICT)
+        grupos: dict = {}
+        for i, w in enumerate(d["text"]):
+            if not str(w).strip():
+                continue
+            top, h = d["top"][i], d["height"][i]
+            for v in dinero(w, minimo=1_000_000):
+                valores.append((v, top + h / 2))
+            if psm in (4, 6):
+                g = grupos.setdefault((d["block_num"][i], d["par_num"][i], d["line_num"][i]), [[], top, top + h])
+                g[0].append(str(w))
+                g[1], g[2] = min(g[1], top), max(g[2], top + h)
+        if grupos:
+            lineas[psm] = sorted(((" ".join(g[0]), g[1], g[2]) for g in grupos.values()), key=lambda x: x[1])
+    return lineas, valores
+
+
+def _entradas_tabla(lineas) -> list[list]:
+    entradas, art, previa = [], "", None
+    for texto, arriba, abajo in lineas:
+        t = plano(re.sub(r"[$]?\s*\d{1,3}(?:[.,]\d{3})+", "", texto)).strip(" |-.,")
+        m = re.match(r"articulo (\d+)", t)
+        if m:
+            art = m.group(1)
+            previa = None
+            continue
+        if art not in _ART_POSGRADO_SM:
+            continue
+        alto = max(abajo - arriba, 20)
+        if re.match(r"(especializacion|maestria|doctorado)\b", t):
+            previa = [texto, arriba, abajo, art]
+            entradas.append(previa)
+        elif previa and t and len(t) < 60 and arriba - previa[2] < 1.2 * alto and not re.match(r"pagina|programa", t):
+            previa[0] += " " + texto
+            previa[2] = abajo
+        else:
+            previa = None
+    return entradas
+
+
+def filas_tabla_por_posicion(lineas_por_modo, valores) -> list[tuple[str, str, float]]:
+    """(texto del programa, artículo, valor). Un programa ocupa una o más líneas seguidas; recibe el monto cuyo
+    centro vertical cae dentro de sus líneas (con margen). Si recibe montos distintos queda sin valor (ambiguo).
+    Cada modo de OCR puede dañar el comienzo de una fila distinta: se unen las filas de todos los modos y, si dos
+    se superponen en altura, se conserva la de texto más largo."""
+    if isinstance(lineas_por_modo, list):
+        lineas_por_modo = {0: lineas_por_modo}
+    entradas = []
+    for lineas in lineas_por_modo.values():
+        for e in _entradas_tabla(lineas):
+            otra = next((x for x in entradas if min(x[2], e[2]) - max(x[1], e[1]) > 0.5 * min(x[2] - x[1], e[2] - e[1])),
+                        None)
+            if otra is None:
+                entradas.append(e)
+            elif len(e[0]) > len(otra[0]):
+                otra[:] = [e[0], min(otra[1], e[1]), max(otra[2], e[2]), e[3]]
+            else:
+                otra[1:3] = [min(otra[1], e[1]), max(otra[2], e[2])]
+    entradas.sort(key=lambda x: x[1])
+    asignados: dict[int, set] = {}
+    for v, y in valores:   # cada monto va a la fila más cercana, si cae dentro de ella (con margen)
+        cerca = [(abs(y - (e[1] + e[2]) / 2), i) for i, e in enumerate(entradas)
+                 if e[1] - 0.3 * (e[2] - e[1]) <= y <= e[2] + 0.3 * (e[2] - e[1])]
+        if cerca:
+            asignados.setdefault(min(cerca)[1], set()).add(v)
+    out = []
+    for i, (texto, _, _, art) in enumerate(entradas):
+        vals = asignados.get(i, set())
+        if len(vals) == 1:
+            t = re.sub(r"[$S]?\s*\d{1,3}(?:[.,]\d{3})+", " ", texto)
+            t = re.sub(r"(\s+\S{1,2})+\s*$", "", " ".join(t.split()))
+            out.append((t.strip(" |$"), art, vals.pop()))
+    return out
+
+
+def _cruce_posgrado_sm(texto: str, valor: float, unidad: str, cruz: Cruzador, npag: int, art: str) -> list[dict]:
+    pt = plano(texto)
+    # el nombre termina en ", sede(s)", en un guion o en la primera ciudad ("producción animal- Puerto Colombia y Cali")
+    corte = re.search(r",?\s*\bsedes?\b|\s*-\s|\s(?=(?:%s)\b)" % "|".join(_CIUDADES_SM), pt)
+    nombre, cola = (pt[:corte.start()], pt[corte.end():]) if corte else (pt, "")
+    ciudades = [c for c in _CIUDADES_SM if c in cola]
+    cands, tipo = cruz.por_nombre(nombre)
+    cands = [p for p in cands if _posgrado(p)]
+    if ciudades:
+        cands = [p for p in cands if any(c in plano(p.municipio) for c in ciudades)]
+    return [_fila(p, valor, unidad, npag, f"adaptador_sanmartin_art{art}_{tipo}", texto) for p in cands]
 
 
 # ------------------------------------------------------ 1825 Autónoma de Manizales

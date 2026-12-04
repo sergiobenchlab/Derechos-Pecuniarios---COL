@@ -137,3 +137,27 @@ def test_prefijo_de_nivel_con_ruido_ocr():
               "sne ializacion en finanzas"]:
         assert ai._RE_PREFIJO_NIVEL.sub("", n) == "finanzas", n
     assert ai._RE_PREFIJO_NIVEL.sub("", "tecnologia en gestion administrativa") == "gestion administrativa"
+
+
+def test_sanmartin_posgrado_por_posicion_semestral_y_anual():
+    cruz = _cruz((1, "ESPECIALIZACION EN MEDICINA DE FAUNA SILVESTRE", "Santiago de Cali", "Presencial-Virtual",
+                  "Especialización universitaria"),
+                 (2, "ESPECIALIZACION EN PRODUCCION ANIMAL", "Santiago de Cali", "Presencial-Virtual",
+                  "Especialización universitaria"),
+                 (3, "ESPECIALIZACION EN MEDICINA INTERNA", "Bogotá, D.C.", "Presencial", "Especialización universitaria"),
+                 (4, "MEDICINA", "Bogotá, D.C.", "Presencial", "Universitario"))
+    # psm 4 daña el comienzo de la fila de Fauna; psm 6 la lee bien pero pierde el valor de Producción
+    psm4 = [("ARTÍCULO 23: Fijar ... matrícula semestral", 1650, 1700),
+            ("o en Medicina de Fauna Silvestre , sedes Bogotá, Cali, Puerto $ A ORÓD", 1964, 2042),
+            ("Especialización en producción animal- Puerto Colombia y Cali $ 8.674.900", 2070, 2123),
+            ("ARTÍCULO 24: Fijar ... matrícula anual", 2319, 2391),
+            ("Especialización en Medicina Interna, Sede Bogotá S 47.823.700", 2551, 2603)]
+    psm6 = [("ARTÍCULO 23: Fijar ... matrícula semestral", 1650, 1700),
+            ("Especialización en cirugía de Tejidos Blandos, Sede Bogotá S 12.233.900", 1899, 1956),
+            ("Especialización en Medicina de Fauna Silvestre , Sedes Bogotá, Cali, Puerto $ 10.009.600", 1964, 2042),
+            ("Colombia o", 2005, 2052)]
+    valores = [(12233900.0, 1940), (10009600.0, 2028), (8674900.0, 2108), (47823700.0, 2588)]
+    filas = []
+    for texto, art, valor in ai.filas_tabla_por_posicion({4: psm4, 6: psm6}, valores):
+        filas += ai._cruce_posgrado_sm(texto, valor, ai._ART_POSGRADO_SM[art], cruz, 16, art)
+    assert _por_id(filas) == {1: (10009600.0, "Semestral"), 2: (8674900.0, "Semestral"), 3: (47823700.0, "Anual")}
