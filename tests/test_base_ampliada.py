@@ -44,3 +44,20 @@ def test_smmlv_convierte_y_deja_pendiente_el_anio_sin_decreto():
     from dpcol import tarifas
     assert tarifas.en_pesos(2, 2025) == 2_847_000
     assert tarifas.smmlv(2027) is None and tarifas.en_pesos(3, 2027) is None
+
+
+def test_panorama_granular_referencia_e_incremento():
+    from dpcol.panorama_granular import construir
+    base = pd.DataFrame({"ID_PRGRM": [1, 2, 3], "CÓDIGO_INSTITUCIÓN_PADRE": [10, 10, 20],
+                         "SECTOR": ["Privado", "Privado", "Oficial"], "ORIGEN_PROGRAMA": ["BASE_BENCHLAB"] * 2 + ["SNIES_HECAA"]})
+    pan = pd.DataFrame({"ID_PRGRM": ["1", "2", "3"], "CODIGO_SNIES": ["11", "12", "13"], "INSTITUCION_SNIES": ["A", "A", "B"],
+                        "PROGRAMA_SNIES": ["X", "Y", "Z"], "NIVEL_SNIES": ["Universitario"] * 3, "MODALIDAD_SNIES": ["Presencial"] * 3,
+                        "PERIODICIDAD_SNIES": ["Semestral"] * 3, "ESTADO_PROGRAMA_SNIES": ["Activo"] * 3,
+                        "DP_SEM": ["10000000,0", "", ""], "COSTO_SNIES_SEM": ["9500000,0", "8000000,0", "5000000,0"]})
+    comp = pd.DataFrame({"ID_PRGRM": ["1"], "SEM_EXTRAIDO": ["10600000,0"], "PRC_EXTRAIDO": ["10600000,0"],
+                         "UNIDAD_EXTRAIDA": ["Semestral"], "TIPO_TARIFA": ["UNICA"]})
+    res = pd.DataFrame({"CODIGO_INSTITUCION": ["10"], "CALIDAD_EXTRACCION": ["OK"]})
+    o = construir(base, pan, comp, res, 2027).set_index("ID_PRGRM")
+    assert round(o.loc[1, "INCREMENTO"], 3) == 0.06 and o.loc[1, "ESTADO_PRECIO"] == "CON_ACTO"
+    assert o.loc[2, "FUENTE_REF"] == "SNIES" and o.loc[2, "ESTADO_PRECIO"] == "SIN_ACTO"
+    assert o.loc[3, "SECTOR"] == "Oficial" and o.loc[3, "PRECIO_REF_SEM"] == 5_000_000

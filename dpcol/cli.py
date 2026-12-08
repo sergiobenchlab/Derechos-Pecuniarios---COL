@@ -138,6 +138,13 @@ def _cmd_base_ampliada(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_panorama_granular(a: argparse.Namespace) -> int:
+    from .panorama_granular import correr
+
+    correr(Path(a.precios), a.anio, Path(a.base))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpcol", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -212,6 +219,12 @@ def main(argv: list[str] | None = None) -> int:
     ba.add_argument("--paginas", default="fuentes/paginas_ies.csv")
     ba.add_argument("--salida", required=True, help="CSV de salida (p. ej. 02_BASES/BASE_AMPLIADA_2027.csv)")
     ba.set_defaults(func=_cmd_base_ampliada)
+
+    pg = sub.add_parser("panorama-granular", help="Una fila por programa activo: atributos, referencia y precio del año")
+    pg.add_argument("--precios", required=True)
+    pg.add_argument("--anio", type=int, required=True)
+    pg.add_argument("--base", required=True, help="Base ampliada")
+    pg.set_defaults(func=_cmd_panorama_granular)
 
     a = ap.parse_args(argv)
     return a.func(a)
