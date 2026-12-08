@@ -151,3 +151,40 @@ def test_referencia_acepta_acto_con_fecha_del_acuerdo_base():
     assert d.ESTADO_DOC.tolist() == ["FECHA_TEMPRANA", "FECHA_FUERA_DE_RANGO"]  # solo si la vigencia es la del año
     assert "FECHA_ACTO_BASE" in d.OBSERVACIONES[0]
     assert v.set_index("CODIGO_INSTITUCION").loc["1114", "ESTADO_INSTITUCION"] == "COMPLETO"
+
+
+def test_valor_del_punto_unal_por_sede():
+    from dpcol.puntos_unal import valor_punto
+    assert valor_punto("Bogotá", 2026) == 58_364          # SMMLV 2026 / 30 (publicado por la sede)
+    assert valor_punto("Medellín", 2026) == 49_917        # SMMLV 2025 / 30 × (1 + IPC 2024) (publicado por la sede)
+    assert valor_punto("Medellín", 2027) == round(1_750_905 / 30 * 1.051)
+    assert valor_punto("Bogotá", 2027) is None            # SMMLV 2027 sin decretar
+    assert valor_punto("Manizales", 2026) is None         # sin fuente verificada
+
+
+def test_panorama_posgrado_unal_por_puntos():
+    from dpcol.panorama_granular import construir
+    from dpcol.puntos_unal import precios
+    reg = pd.DataFrame({"CODIGO_INSTITUCION": ["1101", "1102", "1103"], "NIVEL_ACADEMICO": ["Posgrado"] * 3,
+                        "REGIMEN": ["PUNTOS_DIA_SMMLV"] * 3, "INDICE": ["SMMLV", "SMMLV_ANT_IPC", ""],
+                        "PUBLICACION": [""] * 3, "FUENTE": [""] * 3, "NOTA": [""] * 3})
+    base = pd.DataFrame({"ID_PRGRM": [1, 2, 3, 4], "CÓDIGO_INSTITUCIÓN_PADRE": [1101, 1102, 1103, 1101],
+                         "SECTOR": ["Oficial"] * 4, "NIVEL_ACADÉMICO": ["Posgrado"] * 4})
+    pan = pd.DataFrame({"ID_PRGRM": ["1", "2", "3", "4"], "CODIGO_SNIES": ["53271", "200", "300", "400"],
+                        "INSTITUCION_SNIES": ["UN"] * 4, "PROGRAMA_SNIES": ["TS", "M", "Z", "Esp. médica"],
+                        "NIVEL_SNIES": ["Maestría"] * 4, "MODALIDAD_SNIES": ["Presencial"] * 4,
+                        "PERIODICIDAD_SNIES": ["Semestral"] * 4, "ESTADO_PROGRAMA_SNIES": ["Activo"] * 4,
+                        "DP_SEM": [""] * 4, "COSTO_SNIES_SEM": ["9500000,0"] * 4})
+    tabla = pd.DataFrame({"CODIGO_SNIES": ["53271", "200", "300", "400"], "SEDE": ["Bogotá", "Medellín", "Manizales", "Bogotá"],
+                          "PUNTOS_TOTAL": ["190", "190", "190", "380"], "PERIODO": ["Semestral"] * 3 + ["Anual"]})
+    from dpcol.puntos_unal import leer
+    import io
+    t = leer(io.StringIO(tabla.to_csv(sep=";", index=False)))
+    o = construir(base, pan, None, None, 2026, regimen_tab=reg, puntos=precios(2026, t)).set_index("ID_PRGRM")
+    assert o.loc[1, "FUENTE_REF"] == "PUNTOS 2025" and o.loc[1, "ACTO_REF_SEM"] == 190 * round(1_423_500 / 30)
+    assert o.loc[1, "PRECIO_PROYECTADO_SEM"] == 190 * 58_364 and o.loc[1, "ESTADO_PRECIO"] == "PROYECTADO_INDICE"
+    assert o.loc[4, "PUNTOS_SEM"] == 190                          # especialidad médica: puntos anuales / 2
+    o27 = construir(base, pan, None, None, 2027, regimen_tab=reg, puntos=precios(2027, t)).set_index("ID_PRGRM")
+    assert o27.loc[1, "ACTO_REF_SEM"] == 190 * 58_364 and o27.loc[1, "ESTADO_PRECIO"] == "PENDIENTE_INDICE"
+    assert o27.loc[2, "ACTO_REF_SEM"] == 190 * 49_917 and o27.loc[2, "ESTADO_PRECIO"] == "PROYECTADO_INDICE"
+    assert o27.loc[3, "FUENTE_REF"] == "SNIES" and o27.loc[3, "ESTADO_PRECIO"] == "PENDIENTE_ACTO_PUBLICA"

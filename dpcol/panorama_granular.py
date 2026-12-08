@@ -13,6 +13,9 @@ Régimen tarifario (dpcol.regimen): REGIMEN_TARIFA e INDICE. Para las institucio
 dentro del año por un índice, PRECIO_PROYECTADO_SEM = referencia de acto × factor del índice
 (tarifas.factor_indice), solo cuando la referencia viene de un acto (base o acto anterior) y el índice
 del año ya se conoce. La proyección nunca reemplaza a PRECIO_SEM ni va al T08.
+Posgrado de la Nacional (régimen PUNTOS_DIA_SMMLV, dpcol.puntos_unal): referencia = puntos del programa ×
+valor del punto del año anterior (FUENTE_REF "PUNTOS <año>") y proyección = puntos × valor del punto del año,
+según la regla de cada sede; PUNTOS_SEM, VALOR_PUNTO_REF y VALOR_PUNTO quedan en la salida.
 
 ESTADO_PRECIO:
   CON_ACTO            precio del acto del año, institución con calidad de extracción OK
@@ -46,9 +49,30 @@ def _num(s):
     return a_numero(s.astype(str).str.replace(",", ".", regex=False))
 
 
+def _aplicar_puntos(out: pd.DataFrame, puntos: pd.DataFrame | None, anio: int) -> pd.Series | None:
+    """Programas con régimen de puntos (posgrado de la Nacional): precio de referencia del año anterior =
+    puntos × valor del punto de ese año, si no hay derechos pecuniarios ni acto leído; devuelve el precio del
+    año (puntos × valor del punto del año), NaN donde el valor del punto aún no se conoce."""
+    if puntos is None or not len(puntos):
+        return None
+    pt = puntos.drop_duplicates("CODIGO_SNIES").set_index("CODIGO_SNIES")
+    snies = out["CODIGO_SNIES"].astype(str).str.split(".").str[0].str.strip()
+    aplica = out["REGIMEN_TARIFA"].eq("PUNTOS_DIA_SMMLV") & snies.isin(pt.index)
+    for c in ("PUNTOS_SEM", "VALOR_PUNTO_REF", "VALOR_PUNTO"):
+        out[c] = pd.to_numeric(snies.map(pt[c]), errors="coerce").where(aplica)
+    ref_p = pd.to_numeric(snies.map(pt["PUNTOS_REF_SEM"]), errors="coerce").where(aplica)
+    nuevo = out["ACTO_REF_SEM"].isna() & ref_p.notna()
+    out.loc[nuevo, "ACTO_REF_SEM"] = ref_p[nuevo]
+    out.loc[nuevo & out["DP_REF_SEM"].isna(), "FUENTE_REF"] = f"PUNTOS {anio - 1}"
+    out["PRECIO_REF_SEM"] = out["DP_REF_SEM"].fillna(out["ACTO_REF_SEM"]).fillna(out["SNIES_REF_SEM"])
+    out["INCREMENTO"] = (out["PRECIO_SEM"] / out["PRECIO_REF_SEM"] - 1).where(out["PRECIO_REF_SEM"] > 0)
+    out.loc[aplica, "FACTOR_INDICE"] = (out["VALOR_PUNTO"] / out["VALOR_PUNTO_REF"])[aplica]
+    return pd.to_numeric(snies.map(pt["PUNTOS_ANIO_SEM"]), errors="coerce").where(aplica)
+
+
 def construir(base: pd.DataFrame, panorama_prev: pd.DataFrame, comparacion: pd.DataFrame | None,
               resumen: pd.DataFrame | None, anio: int, referencia: pd.DataFrame | None = None,
-              regimen_tab: pd.DataFrame | None = None) -> pd.DataFrame:
+              regimen_tab: pd.DataFrame | None = None, puntos: pd.DataFrame | None = None) -> pd.DataFrame:
     from . import regimen
     from .tarifas import factor_indice
 
@@ -109,9 +133,12 @@ def construir(base: pd.DataFrame, panorama_prev: pd.DataFrame, comparacion: pd.D
     out = regimen.asignar(out, regimen_tab)
     factores = {i: factor_indice(i, anio) for i in set(out["INDICE"]) if i}
     out["FACTOR_INDICE"] = pd.to_numeric(out["INDICE"].map(factores), errors="coerce")
+    proy_puntos = _aplicar_puntos(out, puntos, anio)
     ref_acto = out["DP_REF_SEM"].fillna(out["ACTO_REF_SEM"])
     indexado = out["REGIMEN_TARIFA"].isin(regimen.INDEXADOS)
     out["PRECIO_PROYECTADO_SEM"] = (ref_acto * out["FACTOR_INDICE"]).where(indexado & out["PRECIO_SEM"].isna()).round()
+    if proy_puntos is not None:  # puntos × valor del punto del año: no se encadena con el precio de referencia
+        out["PRECIO_PROYECTADO_SEM"] = proy_puntos.where(out["PRECIO_SEM"].isna()).fillna(out["PRECIO_PROYECTADO_SEM"])
     sin = out["PRECIO_SEM"].isna()
     out["ESTADO_PRECIO"] = np.select(
         [~sin & (out["CALIDAD_INSTITUCION"] == "OK"), ~sin,
@@ -126,12 +153,14 @@ def construir(base: pd.DataFrame, panorama_prev: pd.DataFrame, comparacion: pd.D
              "NIVEL_ACADEMICO", "NIVEL", "MODALIDAD", "PERIODICIDAD", "DEPARTAMENTO", "MUNICIPIO", "CAMPO_AMPLIO", "NBC",
              "ORIGEN_PROGRAMA", "PRECIO_REF_SEM", "FUENTE_REF", "DP_REF_SEM", "ACTO_REF_SEM", "SNIES_REF_SEM",
              "PRECIO_SEM", "PRC", "UNIDAD", "INCREMENTO", "TIPO_TARIFA", "PRC_MIN", "PRC_MAX", "N_SEGMENTOS",
-             "SEGMENTOS", "REGIMEN_TARIFA", "INDICE", "FACTOR_INDICE", "PRECIO_PROYECTADO_SEM", "ESTADO_PRECIO",
+             "SEGMENTOS", "REGIMEN_TARIFA", "INDICE", "PUNTOS_SEM", "VALOR_PUNTO_REF", "VALOR_PUNTO", "FACTOR_INDICE",
+             "PRECIO_PROYECTADO_SEM", "ESTADO_PRECIO",
              "CALIDAD_INSTITUCION", "NOTA_REGIMEN", "ARCHIVO", "PAGINA", "ESTADO_NORMALIZACION"]
     return out[[c for c in orden if c in out]].sort_values(["INSTITUCION", "PROGRAMA"]).reset_index(drop=True)
 
 
 def correr(precios: Path, anio: int, base_path: Path, log=print) -> pd.DataFrame:
+    from . import puntos_unal
     from .desde_ancho import leer_base
     from .io import escribir_csv
 
@@ -140,7 +169,8 @@ def correr(precios: Path, anio: int, base_path: Path, log=print) -> pd.DataFrame
     out = construir(leer_base(base_path), leer(s / str(anio - 1) / f"panorama_snies_programas_{anio - 1}.csv"),
                     leer(s / str(anio) / "extraccion" / f"comparacion_programas_{anio}.csv"),
                     leer(s / str(anio) / "extraccion" / f"resumen_extraccion_instituciones_{anio}.csv"), anio,
-                    referencia=leer(s / str(anio) / "referencia" / f"comparacion_programas_{anio - 1}.csv"))
+                    referencia=leer(s / str(anio) / "referencia" / f"comparacion_programas_{anio - 1}.csv"),
+                    puntos=puntos_unal.precios(anio) if puntos_unal.RUTA.exists() else None)
     escribir_csv(out, s / str(anio) / f"panorama_granular_{anio}.csv")
     log(f"panorama granular {anio}: {len(out)} programas activos de {out.CODIGO_INSTITUCION.nunique()} instituciones; "
         + ", ".join(f"{k}: {v}" for k, v in out.ESTADO_PRECIO.value_counts().items()))
