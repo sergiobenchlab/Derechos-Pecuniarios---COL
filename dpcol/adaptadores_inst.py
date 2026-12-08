@@ -878,9 +878,129 @@ def homonimos_uao(filas: list[dict], cruz: Cruzador) -> list[dict]:
     return extra
 
 
+# ------------------------------------------------------------ 1114 Surcolombiana (USCO)
+
+def usco(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> list[dict]:
+    """Certificación anual "Derechos pecuniarios: normas y valores" (Grupo de Liquidación):
+    - pregrado: MATRÍCULA MÁXIMA PROYECTADA por programa (nombre, código SNIES, valor), por sede y jornada.
+      La matrícula de cada estudiante sale del modelo de liquidación (Acuerdo 050 de 2015); la máxima es la
+      tarifa plena. Un mismo código en varias sedes o jornadas queda como segmentos (se toma la mayor).
+    - posgrado (Acuerdo de enero del año): valor en SMMLV de base propia, código SNIES y valor de matrícula.
+    El texto de PyMuPDF pone cada celda en su línea: nombre…, [SMMLV], código, valor, "$"."""
+    pags = paginas or []
+    filas = []
+    for npag, t in enumerate(pags, start=1):
+        pl = plano(" ".join(t.split()))
+        pregrado = "matricula maxima" in pl or "maxima proyectada" in pl or ("maxima" in pl and "proyectada" in pl)
+        posgrado = "postgrado" in pl and "smmlv" in pl and "codigo" in pl and "valor matricula" in pl
+        if not (pregrado or posgrado):
+            continue
+        sede, nombre, unidades, codigo = "Neiva", [], None, None
+        for linea in t.splitlines():
+            lin = linea.strip()
+            pll = plano(lin)
+            if not lin or set(lin) <= set("$ "):
+                continue
+            ms = re.match(r"^sede\s*:\s*(.+)$", lin, re.I)
+            if ms:
+                sede, nombre = ms.group(1).strip().title(), []
+                continue
+            if posgrado and re.fullmatch(r"\d{1,2},\d{1,2}", lin):
+                unidades = float(lin.replace(",", "."))
+                continue
+            if re.fullmatch(r"\d{2,6}", lin):
+                codigo = int(lin)
+                continue
+            v = dinero(lin, minimo=100_000, maximo=100_000_000) if re.fullmatch(r"[\d.\s$]+", lin) else []
+            if v and codigo is not None:
+                prog = cruz.por_snies.get(codigo)
+                nom = " ".join(nombre)
+                if prog:
+                    jornada = "nocturna" if "nocturna" in plano(nom) else "diurna" if "diurna" in plano(nom) else ""
+                    txt = f"{nom} | SNIES {codigo} | sede {sede}" + (f" | {unidades:g} SMMLV" if unidades else "")
+                    f = _fila(prog, v[0], "Semestral", npag, "adaptador_usco_snies_" + ("posgrado" if posgrado else "pregrado"), txt)
+                    if not posgrado:
+                        f.update(TIPO_TARIFA="MAXIMA_LIQUIDACION", SEGMENTO=f"{sede} {jornada}".strip())
+                    filas.append(f)
+                nombre, unidades, codigo = [], None, None
+                continue
+            if re.search(r"[a-z]", pll) and not re.search(r"codig|snies|matricula|maxima|proyectada|smmlv|vigencia|"
+                                                         r"programa|fuente|neiva,|acuerdo|^valor|^en$|^de |^del \d", pll):
+                nombre.append(lin)
+    # un solo segmento por programa no es tarifa diferenciada: se deja sin segmento
+    por_prog: dict[int, set] = {}
+    for f in filas:
+        if f.get("SEGMENTO"):
+            por_prog.setdefault(f["ID_PRGRM"], set()).add(f["SEGMENTO"])
+    for f in filas:
+        if f.get("SEGMENTO") and len(por_prog[f["ID_PRGRM"]]) == 1:
+            f["SEGMENTO"] = ""
+    return filas
+
+
+# ------------------------------------------------- tablas por estrato (públicas)
+
+_RE_ESTRATO = re.compile(r"\bestratos?\s+([1-6](?:\s*(?:,|y|a|al|-)\s*[1-6](?!\d))*)(?!\d)"
+                         r"(\s*(?:o\s+mas|en\s+adelante|o\s+superior(?:es)?))?")
+_RE_SMMLV = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:smmlv|s\.m\.m\.l\.v|salarios? minimos?)")
+
+
+def _bajo(t: str) -> str:
+    """Minúsculas sin tildes, conservando la puntuación (plano() borra las comas decimales)."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(t or "")) if not unicodedata.combining(c)).lower()
+
+
+def segmentos_estrato(paginas: list[str], anio: int | None = None) -> list[tuple[str, float, str]]:
+    """Tabla de matrícula por estrato: [(segmento, valor en pesos, texto)]. Lee renglones como
+    "Estrato 1 y 2 ... $ 850.000" o "Estrato 4 ... 1,5 SMMLV"; los valores en salarios mínimos se
+    convierten con el SMMLV del año (si aún no está decretado, el renglón se omite)."""
+    from .tarifas import en_pesos
+
+    anio = anio or _ext.ANIO
+    out, vistos = [], set()
+    for linea in _texto(paginas).splitlines():
+        low = _bajo(linea)
+        m = _RE_ESTRATO.search(low)
+        if not m:
+            continue
+        seg = "Estrato " + re.sub(r"\s+", " ", m.group(1)).strip() + (" o más" if m.group(2) else "")
+        resto = low[m.end():]
+        ms = _RE_SMMLV.search(resto)
+        if ms:
+            v = en_pesos(float(ms.group(1).replace(",", ".")), anio)
+        else:
+            vs = dinero(resto)
+            v = max(vs) if vs else None
+        if v and seg not in vistos:
+            vistos.add(seg)
+            out.append((seg, float(v), linea.strip()))
+    return out
+
+
+def por_estrato(niveles: tuple[str, ...] = ("universitario", "tecnologico", "tecnico")):
+    """Adaptador para un acto con UNA tabla de matrícula por estrato que rige para todos los programas de
+    esos niveles (frecuente en públicas): cada programa recibe un renglón por estrato y el consolidado
+    toma la tarifa plena (el estrato más alto)."""
+    def adaptador(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> list[dict]:
+        segs = segmentos_estrato(paginas or [])
+        if len(segs) < 2:
+            return []
+        filas = []
+        for prog in cruz.programas:
+            if _nivel(prog) not in niveles:
+                continue
+            for seg, v, txt in segs:
+                f = _fila(prog, v, "Semestral", None, "adaptador_tabla_estrato", txt)
+                f.update(TIPO_TARIFA="ESTRATO", SEGMENTO=seg)
+                filas.append(f)
+        return filas
+    return adaptador
+
+
 ADAPTADORES_INST = {
     "2811": escuelaing, "2813": eia, "4702": fessanjose, "4710": tecmd, "2704": cesa, "2712": konrad,
     "2720": juandecastellanos, "2744": cesmag, "2728": areandina, "5802": ecci, "2709": sanmartin,
-    "1825": uam, "1812": medellin, "1710": upb, "1830": uao,
+    "1825": uam, "1812": medellin, "1710": upb, "1830": uao, "1114": usco,
 }
 EXCLUSIVOS = set(ADAPTADORES_INST)

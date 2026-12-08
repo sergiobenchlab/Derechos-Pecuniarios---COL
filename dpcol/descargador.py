@@ -39,7 +39,7 @@ MAX_PAGINAS = 40
 MAX_BYTES = 60_000_000
 UMBRAL = 5
 EXT_DOC = (".pdf", ".xlsx", ".xls", ".docx", ".doc")
-_RE_TEMA = re.compile(r"pecuniari|matricula|tarifa|valores|costos|precios|inversion|acuerdos?|resoluci|normativ|"
+_RE_TEMA = re.compile(r"pecuni?ari|matricula|liquidacion|derechos academicos|tarifa|valores|costos|precios|inversion|acuerdos?|resoluci|normativ|"
                       r"transparencia|financ|admisiones|secretaria general|documentos institucionales|consejo")
 _RE_EXCLUIR = re.compile(r"facebook|twitter|instagram|youtube|linkedin|whatsapp|mailto:|tel:|javascript:|\.(?:jpe?g|png|gif|"
                          r"svg|webp|mp4|mp3|zip|css|js)(?:\?|$)")
@@ -100,10 +100,12 @@ def puntaje(url: str, texto: str, anio: int) -> int:
     """Qué tan probable es que el documento sea el acto de derechos pecuniarios del año."""
     t = plano(f"{texto} {unquote(urlparse(url).path)}")
     s = 0
-    if "pecuniari" in t:
+    if re.search(r"pecuni?ari", t):   # también la errata frecuente "pecunarios"
         s += 4
-    if re.search(r"matricula|tarifa|valores|costos|precios", t):
+    if re.search(r"matricula|tarifa|valores|costos|precios|liquidacion|derechos academicos", t):
         s += 2
+    if re.search(r"smmlv|salarios? minimos?|estrato|matricula maxima", t):
+        s += 1  # tablas de las públicas: valores en salarios mínimos o por estrato
     if re.search(r"acuerdo|resolucion|acta|decreto", t):
         s += 1
     if str(anio) in t:
@@ -445,22 +447,34 @@ def correr(precios: Path, anio: int, instituciones: pd.DataFrame, salida: Path, 
 def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, anio: int,
              estados_ok: tuple[str, ...] = ("OK", "FECHA_TEMPRANA", "SOLO_INCREMENTO", "POCOS_VALORES", "SIN_CIERRE",
                                             "SIN_FECHA", "INCOMPLETO_PAGINAS", "VALORES_TEMPORALES"),
-             log=print) -> pd.DataFrame:
+             referencia: set[str] | None = None, log=print) -> pd.DataFrame:
     """Copia a 01_DOCUMENTOS los candidatos validados como documentos de precios del año.
-    No sobrescribe: si ya existe un archivo con el mismo contenido se omite."""
+    No sobrescribe: si ya existe un archivo con el mismo contenido se omite.
+
+    referencia: instituciones que publican sus valores dentro del mismo año (públicas, ver dpcol.regimen).
+    Para ellas el acto vigente del año anterior, con precios, se copia a <inst>/<año-1>/: es la base de la
+    referencia y de la proyección por índice mientras sale el acto del año."""
     vig = pd.to_numeric(validacion_docs.VIGENCIA_DETECTADA, errors="coerce")
     # actos válidos del año; tablas oficiales sin acto identificado solo si dicen explícitamente el año
     v = validacion_docs[(validacion_docs.ESTADO_DOC.isin(estados_ok) & (vig == anio))
                         | (validacion_docs.ESTADO_DOC.isin(["SIN_ACTO_IDENTIFICADO", "SIN_FECHA"]) & (vig == anio))]
+    v = v.assign(ANIO_DESTINO=anio)
+    if referencia:
+        obs = validacion_docs.get("OBSERVACIONES", pd.Series("", index=validacion_docs.index)).astype(str)
+        r = validacion_docs[validacion_docs.CODIGO_INSTITUCION.astype(str).isin(referencia) & (vig == anio - 1)
+                            & ~validacion_docs.ESTADO_DOC.isin(["NO_LEGIBLE", "SIN_PRECIOS", "ERROR_LECTURA", "NO_PDF"])
+                            & ~obs.str.contains("SIN_PRECIOS|VALORES_TEMPORALES")]
+        v = pd.concat([v, r.assign(ANIO_DESTINO=anio - 1)], ignore_index=True)
     existentes = {}
-    for f in documentos.glob(f"*/{anio}/*"):
-        if f.is_file():
-            existentes[hashlib.sha256(f.read_bytes()).hexdigest()] = f
+    for a in sorted(set(v.ANIO_DESTINO)):
+        for f in documentos.glob(f"*/{a}/*"):
+            if f.is_file():
+                existentes[hashlib.sha256(f.read_bytes()).hexdigest()] = f
     out = []
     for x in v.itertuples():
         src = candidatos / x.RUTA
         inst_dir = next(iter(documentos.glob(f"{x.CODIGO_INSTITUCION}-*")), None)
-        destino = (inst_dir or documentos / src.parts[-3]) / str(anio) / src.name
+        destino = (inst_dir or documentos / src.parts[-3]) / str(x.ANIO_DESTINO) / src.name
         sha = hashlib.sha256(src.read_bytes()).hexdigest()
         if sha in existentes:
             out.append({"ARCHIVO": src.name, "ESTADO_PROMOCION": "YA_EXISTE", "DESTINO": str(existentes[sha])})
@@ -468,7 +482,8 @@ def promover(validacion_docs: pd.DataFrame, candidatos: Path, documentos: Path, 
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, destino)
         existentes[sha] = destino
-        out.append({"ARCHIVO": src.name, "ESTADO_PROMOCION": "PROMOVIDO", "DESTINO": str(destino),
+        out.append({"ARCHIVO": src.name, "ESTADO_PROMOCION": "PROMOVIDO" if x.ANIO_DESTINO == anio else "PROMOVIDO_REFERENCIA",
+                    "DESTINO": str(destino),
                     "ESTADO_DOC": x.ESTADO_DOC, "ACTO": getattr(x, "ACTO", "")})
         log(f"   promovido {destino}")
     return pd.DataFrame(out)
@@ -493,6 +508,13 @@ def depurar_candidatos(salida: Path, anio: int, log=print) -> int:
     if n:
         log(f"   {n} candidatos retirados por puntaje bajo con las reglas vigentes")
     return n
+
+
+def _regimen_anual() -> dict[str, bool]:
+    """Instituciones marcadas ANUAL_ACTO en el régimen (aunque sean oficiales, p. ej. la Militar)."""
+    from .regimen import leer
+    r = leer()
+    return {c: True for c in r.loc[r.REGIMEN == "ANUAL_ACTO", "CODIGO_INSTITUCION"]}
 
 
 def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None, solo: list[str] | None = None,
@@ -521,12 +543,17 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
     else:
         docs = pd.DataFrame(columns=["CODIGO_INSTITUCION", "ARCHIVO", "RUTA", "ESTADO_DOC", "VIGENCIA_DETECTADA"])
     docs.to_csv(salida / f"validacion_candidatos_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
-    prom = promover(docs, candidatos, precios / "01_DOCUMENTOS", anio, log=log) if len(docs) else pd.DataFrame()
+    from .regimen import codigos_no_anuales
+    oficiales = set(inst.loc[inst.get("FUENTE_DOMINIO", pd.Series("", index=inst.index)).str.contains("Oficial"),
+                             "CODIGO_INSTITUCION"])
+    ref = (codigos_no_anuales() | oficiales) - {c for c, r in _regimen_anual().items() if r}
+    prom = promover(docs, candidatos, precios / "01_DOCUMENTOS", anio, referencia=ref, log=log) if len(docs) else pd.DataFrame()
     # bitácora de lo que entra a 01_DOCUMENTOS
-    if len(prom) and (prom.ESTADO_PROMOCION == "PROMOVIDO").any():
+    promovidos = prom.ESTADO_PROMOCION.isin(["PROMOVIDO", "PROMOVIDO_REFERENCIA"]) if len(prom) else pd.Series(dtype=bool)
+    if promovidos.any():
         reg = pd.read_csv(salida / f"descargador_urls_{anio}.csv", sep=";", dtype=str)
         bit = []
-        for x in prom[prom.ESTADO_PROMOCION == "PROMOVIDO"].itertuples():
+        for x in prom[promovidos].itertuples():
             u = reg[reg.ARCHIVO == x.ARCHIVO].tail(1)
             bit.append({"FECHA": date.today().isoformat(), "CODIGO_INSTITUCION": x.ARCHIVO.split("_")[0],
                         "URL": u.URL.iat[0] if len(u) else "", "ARCHIVO": Path(x.DESTINO).name,
@@ -544,13 +571,13 @@ def ciclo(precios: Path, anio: int, paginas_csv: Path, base: Path | None = None,
         protegido = len(v) and (v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "ACCESO_PROTEGIDO").any()
         sin_acceso = len(v) and (v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "SIN_DOCUMENTOS").all() \
             and pd.to_numeric(v.get("PAGINAS_VISITADAS", pd.Series(dtype=str)), errors="coerce").fillna(0).sum() == 0
-        estado = ("DOCUMENTO_DEL_ANIO" if en_docs else "CANDIDATOS_SIN_ACTO" if len(d) else
+        estado = ("DOCUMENTO_DELANIO_DESTINO" if en_docs else "CANDIDATOS_SIN_ACTO" if len(d) else
                   "ACCESO_PROTEGIDO" if protegido else "SIN_ACCESO" if (sin_acceso or not len(v)) else
                   "SIN_DOCUMENTOS_RELEVANTES")
         filas.append({"CODIGO_INSTITUCION": r.CODIGO_INSTITUCION, "INSTITUCION": r.INSTITUCION, "DOMINIO": r.DOMINIO,
                       "DOCUMENTOS_VISTOS": int(v.URL.astype(bool).sum()) if len(v) else 0,
                       "DESCARGADOS": int((v.get("ESTADO_DESCARGA", pd.Series(dtype=str)) == "OK").sum()) if len(v) else 0,
-                      "CANDIDATOS_VALIDADOS": len(d), "VALIDOS_DEL_ANIO": len(validos),
+                      "CANDIDATOS_VALIDADOS": len(d), "VALIDOS_DELANIO_DESTINO": len(validos),
                       "ARCHIVOS_EN_01_DOCUMENTOS": len(en_docs), "ESTADO": estado})
     res = pd.DataFrame(filas)
     res.to_csv(salida / f"resumen_descargador_{anio}.csv", sep=";", index=False, encoding="utf-8-sig")
@@ -588,6 +615,74 @@ def actualizar_extraccion(precios: Path, anio: int, base: Path, log=print) -> pd
     r = r[r.CODIGO_INSTITUCION.astype(str).isin(con_docs)]
     log(f"   extracción {anio}: {len(r)} instituciones, {int(r.EXTRAIDOS.sum())} programas, "
         f"calidad OK en {int((r.CALIDAD_EXTRACCION == 'OK').sum())}")
+    try:
+        extraer_referencias(precios, anio, base, log=log)
+    except Exception as e:  # la referencia de las públicas no debe tumbar la extracción del año
+        log(f"   referencias {anio - 1}: error {e}")
+    return r
+
+
+def _aceptar_fecha_base(docs: pd.DataFrame, vinst: pd.DataFrame, anio_ref: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """En las públicas el documento vigente suele citar en el encabezado el acuerdo de base (p. ej. USCO:
+    Acuerdo 010 de 2024) aunque sus valores sean del año: si la vigencia detectada es la de referencia, la
+    fecha fuera de rango no lo descarta."""
+    from .validar_documentos import resumen_institucion
+
+    if docs.empty or "VIGENCIA_DETECTADA" not in docs:
+        return docs, vinst
+    m = (docs.ESTADO_DOC == "FECHA_FUERA_DE_RANGO") & (docs.VIGENCIA_DETECTADA.astype(str).str[:4] == str(anio_ref))
+    if not m.any():
+        return docs, vinst
+    docs = docs.copy()
+    docs.loc[m, "ESTADO_DOC"] = "FECHA_TEMPRANA"
+    docs.loc[m, "OBSERVACIONES"] = docs.loc[m, "OBSERVACIONES"].fillna("").astype(str) + "; FECHA_ACTO_BASE"
+    return docs, resumen_institucion(docs, anio_ref)
+
+
+def extraer_referencias(precios: Path, anio: int, base: Path, log=print) -> pd.DataFrame | None:
+    """Precios del acto vigente del año anterior de las instituciones que publican dentro del año
+    (públicas; ver dpcol.regimen y promover(referencia=...)). Se validan y extraen con el mismo extractor,
+    sin tocar las salidas del año anterior: todo queda en 03_SALIDAS/<año>/referencia/. El panorama
+    granular lo usa como precio de referencia y para proyectar por índice."""
+    from .desde_ancho import leer_base
+    from .extraccion import correr as extraer
+    from .io import escribir_csv
+    from .maestro import cargar_periodos
+    from .regimen import codigos_no_anuales
+    from .validar_documentos import programas_activos_por_institucion, validar_carpeta
+
+    anio_ref = anio - 1
+    documentos = precios / "01_DOCUMENTOS"
+    pag = Path(__file__).resolve().parent.parent / "fuentes" / "paginas_ies.csv"
+    inst = pd.read_csv(pag, sep=";", dtype=str).fillna("") if pag.exists() else pd.DataFrame(columns=["CODIGO_INSTITUCION"])
+    oficiales = set(inst.loc[inst.get("FUENTE_DOMINIO", pd.Series("", index=inst.index)).str.contains("Oficial"),
+                             "CODIGO_INSTITUCION"])
+    ref = (codigos_no_anuales() | oficiales) - set(_regimen_anual())
+    con_docs = sorted({f.parent.parent.name.split("-")[0] for f in documentos.glob(f"*/{anio_ref}/*")
+                       if f.is_file() and f.parent.parent.name.split("-")[0] in ref})
+    if not con_docs:
+        return None
+    salida = precios / "03_SALIDAS" / str(anio) / "referencia"
+    programas = programas_activos_por_institucion(leer_base(base))
+    docs, vinst = validar_carpeta(documentos, anio_ref, carpetas_anio=(anio_ref,), programas_por_inst=programas,
+                                  cache=precios / "03_SALIDAS" / "_texto_documentos", solo=set(con_docs))
+    docs, vinst = _aceptar_fecha_base(docs, vinst, anio_ref)
+    escribir_csv(docs, salida / f"validacion_documentos_{anio_ref}.csv")
+    escribir_csv(vinst, salida / f"validacion_instituciones_{anio_ref}.csv")
+    per = cargar_periodos().set_index("ANIO")["ID_PRD"].astype(int)
+    panorama = precios / "03_SALIDAS" / str(anio_ref) / f"panorama_snies_programas_{anio_ref}.csv"
+    from .extraer import fijar_anio
+    try:
+        r = extraer(precios, anio_ref, int(per[anio_ref]), base, precios / "02_BASES" / "T08_PRECIOS.csv", panorama,
+                    salida, log=log, solo=con_docs, val_dir=salida)
+    except ValueError as e:  # ningún acto de referencia trajo precios por programa
+        log(f"   referencias {anio_ref}: sin precios por programa ({e})")
+        return None
+    finally:
+        fijar_anio(anio)  # el extractor quedó en el año de referencia
+    r = r[r.CODIGO_INSTITUCION.astype(str).isin(con_docs)]
+    log(f"   referencias {anio_ref} (actos vigentes de públicas): {len(r)} instituciones, "
+        f"{int(r.EXTRAIDOS.sum())} programas")
     return r
 
 
@@ -597,7 +692,7 @@ def cola_manual(res: pd.DataFrame, inst: pd.DataFrame, salida: Path, anio: int) 
     nota = inst.set_index("CODIGO_INSTITUCION").get("NOTA_MANUAL", pd.Series(dtype=str))
     paginas = inst.set_index("CODIGO_INSTITUCION").get("URL_PAGINA", pd.Series(dtype=str))
     c = res[(res.ESTADO.isin(["ACCESO_PROTEGIDO", "SIN_ACCESO"]) | res.CODIGO_INSTITUCION.map(nota).fillna("").astype(bool))
-            & (res.ESTADO != "DOCUMENTO_DEL_ANIO")].copy()
+            & (res.ESTADO != "DOCUMENTO_DELANIO_DESTINO")].copy()
     c["PAGINA_A_REVISAR"] = c.CODIGO_INSTITUCION.map(paginas).fillna("").str.split("|").str[0]
     c.loc[c.PAGINA_A_REVISAR == "", "PAGINA_A_REVISAR"] = "https://www." + c.DOMINIO.str.removeprefix("www.") + "/"
     c["QUE_BUSCAR"] = c.CODIGO_INSTITUCION.map(nota).fillna("").replace("", f"Acuerdo/resolución de derechos pecuniarios {anio}")
