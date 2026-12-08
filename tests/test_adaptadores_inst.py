@@ -115,7 +115,22 @@ def test_upb_bloques_con_codigo_snies(monkeypatch):
            " ARQUITECTURA (SNIES 9385)\n TASA ÚNICA   7.865.888   491.618\n")
     monkeypatch.setattr(extraer, "paginas_layout", lambda r: [txt])
     f = ai.upb("x.pdf", cruz)
-    assert [(x["PRC"], x["COHORTE"]) for x in f] == [(9009216.0, "antiguos"), (7865888.0, "nuevos")]
+    assert [(x["PRC"], x["COHORTE"], x.get("SEGMENTO", "")) for x in f] == [
+        (9009216.0, "antiguos", "Categoría A"), (8341216.0, "antiguos", "Categoría B"), (7865888.0, "nuevos", "")]
+    # el estándar del programa sigue siendo la tasa de estudiantes nuevos; las categorías quedan como detalle
+    c = extraer.consolidar([dict(x, ARCHIVO="x.pdf") for x in f])
+    assert c.PRC.iat[0] == 7865888.0 and c.TIPO_TARIFA.iat[0] == "UNICA"
+
+
+def test_consolidar_tarifa_diferenciada_toma_la_plena_y_guarda_segmentos():
+    from dpcol import extraer
+    filas = [{"ID_PRGRM": 1, "PRC": v, "PRD_PRC": "Semestral", "PAGINA": 1, "METODO": "adaptador", "CRUCE": "adaptador_x",
+              "COHORTE": "nuevos", "SEGMENTO": s, "TIPO_TARIFA": "ESTRATO", "TEXTO_FILA": ""}
+             for s, v in [("Estrato 1", 1_000_000), ("Estrato 3", 2_500_000), ("Estrato 6", 6_000_000)]]
+    c = extraer.consolidar(filas).iloc[0]
+    assert (c.PRC, c.PRC_MIN, c.PRC_MAX, c.N_SEGMENTOS) == (6_000_000, 1_000_000, 6_000_000, 3)
+    assert c.CRITERIO_PRC == "TARIFA_PLENA_MAXIMA" and c.TIPO_TARIFA == "ESTRATO" and not c.CONFLICTO
+    assert c.SEGMENTOS.startswith("Estrato 1: 1,000,000")
 
 
 def test_homonimos_uao_hibrida_y_posgrado_virtual():

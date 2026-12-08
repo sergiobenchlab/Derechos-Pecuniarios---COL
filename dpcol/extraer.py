@@ -485,19 +485,61 @@ def consolidar(filas: list[dict]) -> pd.DataFrame:
     df["_m"] = (~df["METODO"].isin(["tabla", "xlsx"])).astype(int)
     coh = df["COHORTE"] if "COHORTE" in df else pd.Series("", index=df.index)
     df["_c"] = coh.fillna("").map({"nuevos": 0, "": 1, "antiguos": 2})
+    seg = df["SEGMENTO"] if "SEGMENTO" in df else pd.Series("", index=df.index)
+    df["SEGMENTO"] = seg.fillna("").astype(str)
+    tipo = df["TIPO_TARIFA"] if "TIPO_TARIFA" in df else pd.Series("", index=df.index)
+    df["TIPO_TARIFA"] = tipo.fillna("").astype(str)
     out = []
     for idp, g in df.groupby("ID_PRGRM"):
         g = g.sort_values(["_p", "_c", "_m", "PAGINA"])
         mejor = g[g["_p"] == g["_p"].min()]
         mejor = mejor[mejor["_c"] == mejor["_c"].min()]
-        vals = mejor["PRC"].round(-2).value_counts()
-        fila = mejor.iloc[0].to_dict()
-        fila["PRC"] = float(mejor[mejor["PRC"].round(-2) == vals.index[0]]["PRC"].iloc[0])
+        segmentos = [s for s in dict.fromkeys(mejor["SEGMENTO"]) if s]
+        if len(segmentos) > 1:
+            # tarifa diferenciada (estrato, categoría, ingresos...): el precio estándar es la tarifa plena,
+            # la más alta (la que paga quien no recibe descuento ni subsidio); se guardan mínimo y segmentos
+            por_seg = {}
+            for s in segmentos:
+                gs = mejor[mejor["SEGMENTO"] == s]
+                v = gs["PRC"].round(-2).value_counts()
+                por_seg[s] = float(gs[gs["PRC"].round(-2) == v.index[0]]["PRC"].iloc[0])
+            s_max = max(por_seg, key=por_seg.get)
+            fila = mejor[mejor["SEGMENTO"] == s_max].iloc[0].to_dict()
+            fila["PRC"] = por_seg[s_max]
+            fila["PRC_MIN"], fila["PRC_MAX"] = min(por_seg.values()), por_seg[s_max]
+            fila["N_SEGMENTOS"] = len(por_seg)
+            fila["SEGMENTOS"] = " | ".join(f"{s}: {v:,.0f}" for s, v in por_seg.items())
+            fila["CRITERIO_PRC"] = "TARIFA_PLENA_MAXIMA"
+            fila["TIPO_TARIFA"] = fila["TIPO_TARIFA"] or "DIFERENCIADA"
+            fila["CONFLICTO"] = any(mejor[mejor["SEGMENTO"] == s]["PRC"].round(-2).nunique() > 1 for s in segmentos)
+            fila["VALORES_ALTERNOS"] = ""
+        else:
+            vals = mejor["PRC"].round(-2).value_counts()
+            fila = mejor.iloc[0].to_dict()
+            fila["PRC"] = float(mejor[mejor["PRC"].round(-2) == vals.index[0]]["PRC"].iloc[0])
+            fila["PRC_MIN"] = fila["PRC_MAX"] = fila["PRC"]
+            fila["N_SEGMENTOS"] = 1
+            fila["SEGMENTOS"] = fila["SEGMENTO"]
+            fila["CRITERIO_PRC"] = "UNICO"
+            fila["TIPO_TARIFA"] = fila["TIPO_TARIFA"] or "UNICA"
+            fila["CONFLICTO"] = len(vals) > 1
+            fila["VALORES_ALTERNOS"] = "; ".join(f"{v:,.0f}" for v in vals.index[1:4])
         fila["N_COINCIDENCIAS"] = len(g)
-        fila["CONFLICTO"] = len(vals) > 1
-        fila["VALORES_ALTERNOS"] = "; ".join(f"{v:,.0f}" for v in vals.index[1:4])
         out.append(fila)
     return pd.DataFrame(out).drop(columns=["_p", "_m", "_c"])
+
+
+def detalle_tarifas(filas: list[dict]) -> pd.DataFrame:
+    """Todas las tarifas leídas (una fila por programa × segmento × cohorte), para el panorama granular."""
+    if not filas:
+        return pd.DataFrame()
+    df = pd.DataFrame(filas)
+    for c in ("SEGMENTO", "TIPO_TARIFA", "COHORTE", "ARCHIVO"):
+        df[c] = df[c].fillna("").astype(str) if c in df else ""
+    cols = ["ID_PRGRM", "TIPO_TARIFA", "SEGMENTO", "COHORTE", "PRC", "PRD_PRC", "ARCHIVO", "PAGINA", "CRUCE", "TEXTO_FILA"]
+    d = df[[c for c in cols if c in df]].copy()
+    d["_r"] = d["PRC"].round(-2)
+    return d.drop_duplicates(["ID_PRGRM", "SEGMENTO", "COHORTE", "_r", "PRD_PRC"]).drop(columns="_r")
 
 
 def a_staging(consolidado: pd.DataFrame, base: pd.DataFrame, id_prd: int) -> pd.DataFrame:
@@ -518,4 +560,7 @@ def a_staging(consolidado: pd.DataFrame, base: pd.DataFrame, id_prd: int) -> pd.
         "ARCHIVO_FUENTE": c.get("ARCHIVO"), "PAGINA_FUENTE": c["PAGINA"], "METODO_EXTRACCION": c["METODO"],
         "CRUCE": c["CRUCE"], "CONFLICTO": c["CONFLICTO"], "VALORES_ALTERNOS": c["VALORES_ALTERNOS"],
         "TEXTO_FUENTE": c["TEXTO_FILA"],
+        "TIPO_TARIFA": c.get("TIPO_TARIFA"), "CRITERIO_PRC": c.get("CRITERIO_PRC"), "PRC_MIN": c.get("PRC_MIN"),
+        "PRC_MAX": c.get("PRC_MAX"), "N_SEGMENTOS": c.get("N_SEGMENTOS"), "SEGMENTOS": c.get("SEGMENTOS"),
+        "COHORTE": c.get("COHORTE"),
     })

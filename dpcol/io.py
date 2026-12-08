@@ -14,6 +14,11 @@ from pathlib import Path
 
 import pandas as pd
 
+# Programas e instituciones agregados desde SNIES sin identificador Benchlab (dpcol.base_ampliada):
+# reciben un ID provisional a partir de estos valores y nunca se escriben en el T08.
+ID_PROVISIONAL_MIN = 900_000_000
+ID_IES_PROVISIONAL_MIN = 900_000
+
 T08_COLUMNAS = [
     "ID_IES", "ID_PRGRM", "ID_PRD", "FCH_INC_PRD",
     "PRC", "FUENTE", "PRC_HMGNZD", "PRD_PRC",
@@ -127,7 +132,8 @@ def escribir_t08(df: pd.DataFrame, ruta: str | Path) -> None:
     faltan = [c for c in T08_COLUMNAS if c not in df.columns]
     if faltan:
         raise ValueError(f"Faltan columnas T08: {faltan}")
-    out = df[T08_COLUMNAS].copy()
+    ids = df["ID_PRGRM"].map(parsear_numero)
+    out = df.loc[~(ids >= ID_PROVISIONAL_MIN), T08_COLUMNAS].copy()   # sin IDs provisionales (base ampliada)
     for c in ("PRC", "PRC_HMGNZD"):
         out[c] = out[c].map(_fmt_num)
     for c in ("ID_IES", "ID_PRGRM", "ID_PRD", "FCH_INC_PRD"):

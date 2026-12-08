@@ -131,6 +131,13 @@ def _cmd_descargar(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_base_ampliada(a: argparse.Namespace) -> int:
+    from .base_ampliada import correr
+
+    correr(Path(a.base), Path(a.snies), Path(a.paginas), Path(a.salida))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpcol", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -198,6 +205,13 @@ def main(argv: list[str] | None = None) -> int:
     dz.add_argument("--sin-navegador", action="store_true", help="No usar el navegador para páginas con JavaScript")
     dz.add_argument("--extraer", action="store_true", help="Después de descargar: validar, extraer y resumir (fase 4)")
     dz.set_defaults(func=_cmd_descargar)
+
+    ba = sub.add_parser("base-ampliada", help="Base + programas activos SNIES de las IES del descargador que faltan")
+    ba.add_argument("--base", required=True, help="Base ancha Benchlab (CSV o XLSX)")
+    ba.add_argument("--snies", required=True, help="Programas.xlsx de la consulta pública HECAA")
+    ba.add_argument("--paginas", default="fuentes/paginas_ies.csv")
+    ba.add_argument("--salida", required=True, help="CSV de salida (p. ej. 02_BASES/BASE_AMPLIADA_2027.csv)")
+    ba.set_defaults(func=_cmd_base_ampliada)
 
     a = ap.parse_args(argv)
     return a.func(a)

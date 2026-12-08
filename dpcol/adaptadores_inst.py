@@ -698,7 +698,7 @@ def upb(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> li
     if "tarifas provisionales" in plano(" ".join(textos[:1])):
         return []
     filas = []
-    cohorte, actual = "", None
+    cohorte, actual, categorias = "", None, set()
     for npag, txt in enumerate(textos, start=1):
         for linea in txt.splitlines():
             pl = plano(linea)
@@ -708,15 +708,28 @@ def upb(ruta: Path, cruz: Cruzador, paginas: list[str] | None = None, **_) -> li
                 cohorte = "antiguos"
             m = _RE_SNIES_BLOQUE.search(linea)
             if m:
-                actual = cruz.por_snies.get(int(m.group(1)))
+                actual, categorias = cruz.por_snies.get(int(m.group(1))), set()
                 continue
             if actual is None:
                 continue
             vals = dinero(linea, minimo=1_000_000, maximo=60_000_000)
-            if vals:   # la matrícula siempre supera al valor del crédito del mismo renglón
-                filas.append(_fila(actual, max(vals), "Semestral", npag, f"adaptador_upb_snies_{cohorte or 'sin_cohorte'}",
-                                   linea.strip(), cohorte=cohorte))
-                actual = None
+            if not vals:
+                continue
+            # la matrícula siempre supera al valor del crédito del mismo renglón
+            cat = re.match(r"^\s*([A-F])\s", linea) if cohorte == "antiguos" else None
+            if cat:   # continuos: una matrícula por categoría socioeconómica (A, B, C...)
+                if cat.group(1) in categorias:   # la tabla siguiente (con descuento) repite categorías: no se usa
+                    actual = None
+                    continue
+                categorias.add(cat.group(1))
+                f = _fila(actual, max(vals), "Semestral", npag, "adaptador_upb_snies_antiguos", linea.strip(),
+                          cohorte=cohorte)
+                f.update(SEGMENTO=f"Categoría {cat.group(1)}", TIPO_TARIFA="CATEGORIA_SOCIOECONOMICA")
+                filas.append(f)
+                continue
+            filas.append(_fila(actual, max(vals), "Semestral", npag, f"adaptador_upb_snies_{cohorte or 'sin_cohorte'}",
+                               linea.strip(), cohorte=cohorte))
+            actual = None
     return filas
 
 

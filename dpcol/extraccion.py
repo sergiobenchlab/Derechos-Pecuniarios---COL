@@ -21,7 +21,7 @@ import pandas as pd
 from .adaptadores import ADAPTADORES
 from .adaptadores_inst import ADAPTADORES_INST, EXCLUSIVOS
 from .desde_ancho import leer_base
-from .extraer import (Cruzador, _procesar_tabla, a_staging, columnas_anio_previo_y_objetivo, consolidar, extraer_lineas,
+from .extraer import (Cruzador, _procesar_tabla, a_staging, columnas_anio_previo_y_objetivo, consolidar, detalle_tarifas, extraer_lineas,
                       extraer_tablas, fijar_anio, montos,
                       extraer_valor_unico, extraer_xlsx, paginas_layout, programas_institucion)
 from .io import a_numero, escribir_csv, leer_csv
@@ -106,7 +106,7 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
     sn["ID_PRD"] = str(id_prd)
     pan = pd.read_csv(panorama_path, sep=";", encoding="utf-8-sig", decimal=",", low_memory=False)
 
-    todas = []
+    todas, detalle = [], []
     sin_precios = documentos_sin_precios()
     if solo:
         vi = vi[vi.CODIGO_INSTITUCION.isin([str(x) for x in solo])]
@@ -140,6 +140,10 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
         # institución (p. ej. el de la UPB lee el formato 2027; en 2026 el genérico sigue funcionando)
         filas = de_adaptador_inst if (str(cod) in EXCLUSIVOS and de_adaptador_inst) else de_adaptador_inst + genericas
         c = consolidar(filas)
+        dt = detalle_tarifas(filas)
+        if not dt.empty:
+            dt.insert(0, "CODIGO_INSTITUCION", cod)
+            detalle.append(dt)
         if not c.empty:
             st = a_staging(c, base, id_prd)
             st["TIPO_FUENTE"] = tipo_fuente
@@ -149,6 +153,8 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
 
     st = pd.concat(todas, ignore_index=True)
     escribir_csv(st, salida / f"staging_extraccion_{anio}.csv")
+    if detalle:   # todas las tarifas leídas (segmentos, cohortes): base del panorama granular
+        escribir_csv(pd.concat(detalle, ignore_index=True), salida / f"tarifas_detalle_{anio}.csv")
     ids = set(st.ID_PRGRM.astype(str))
     nz = normalizar(pd.concat([st, sn[sn.ID_PRGRM.isin(ids)]], ignore_index=True), maestro, periodos)
     dp = nz[nz.FUENTE == "DERECHOS PECUNIARIOS"].copy()
@@ -156,7 +162,9 @@ def correr(precios: Path, anio: int, id_prd: int, base_path: Path, t08_path: Pat
     dp["ID_PRGRM"] = dp.ID_PRGRM.astype("int64")
     cols = {"PRC": "PRC_EXTRAIDO", "PRD_PRC": "UNIDAD_EXTRAIDA", "PRC_HMGNZD": "SEM_EXTRAIDO", "ESTADO": "ESTADO_EXTRAIDO"}
     m = pan.merge(dp[["ID_PRGRM", "PRC", "PRD_PRC", "PRC_HMGNZD", "ESTADO", "CRUCE", "CONFLICTO", "ARCHIVO_FUENTE",
-                      "PAGINA_FUENTE", "TIPO_FUENTE", "TEXTO_FUENTE"]].rename(columns=cols), on="ID_PRGRM", how="left")
+                      "PAGINA_FUENTE", "TIPO_FUENTE", "TEXTO_FUENTE"]
+                     + [c for c in ("TIPO_TARIFA", "CRITERIO_PRC", "PRC_MIN", "PRC_MAX", "N_SEGMENTOS", "SEGMENTOS")
+                        if c in dp]].rename(columns=cols), on="ID_PRGRM", how="left")
     m["R_EXT_BASE"] = m.SEM_EXTRAIDO / m.DP_SEM
     m["R_EXT_SNIES"] = m.SEM_EXTRAIDO / m.COSTO_SNIES_SEM
     m["SNIES_ANUAL"] = marcar_snies_anual(m)
