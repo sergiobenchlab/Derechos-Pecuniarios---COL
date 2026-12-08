@@ -2,6 +2,7 @@
 # Corrida programada del descargador (launchd en el Mac). Lunes y jueves hasta el 15 de diciembre;
 # después solo lunes. Variables: DPCOL_PRECIOS (carpeta PRECIOS) y DPCOL_ANIO (año de precios).
 set -u
+# caffeinate -i: el Mac no entra en reposo mientras corre (el 7-dic una caída de red dejó 40 sitios sin acceso)
 export PATH="/opt/anaconda3/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PRECIOS="${DPCOL_PRECIOS:-$HOME/Documents/BENCHLAB/PRECIOS}"
@@ -20,7 +21,7 @@ fi
 {
   echo "== $(date) | año $ANIO"
   cd "$REPO" && git pull -q --ff-only || echo "aviso: git pull falló; se usa el código local"
-  python3 -m dpcol descargar --precios "$PRECIOS" --anio "$ANIO" \
+  caffeinate -i python3 -m dpcol descargar --precios "$PRECIOS" --anio "$ANIO" \
       --base "$PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx" --extraer
   echo "== fin $(date) (código de salida $?)"
 } >> "$LOG" 2>&1
