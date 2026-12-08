@@ -10,6 +10,9 @@ ANIO="${DPCOL_ANIO:-2027}"
 LOGS="$PRECIOS/03_SALIDAS/$ANIO/descargador/logs"
 mkdir -p "$LOGS"
 LOG="$LOGS/$(date +%Y-%m-%d_%H%M).log"
+# base ampliada (base Benchlab + programas SNIES de las IES nuevas, dpcol base-ampliada) si existe
+BASE="$PRECIOS/02_BASES/BASE_AMPLIADA_$ANIO.csv"
+[ -f "$BASE" ] || BASE="$PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx"
 
 dia=$(date +%u)   # 1 = lunes, 4 = jueves
 mmdd=$(date +%m%d)
@@ -22,6 +25,6 @@ fi
   echo "== $(date) | año $ANIO"
   cd "$REPO" && git pull -q --ff-only || echo "aviso: git pull falló; se usa el código local"
   caffeinate -i python3 -m dpcol descargar --precios "$PRECIOS" --anio "$ANIO" \
-      --base "$PRECIOS/02_BASES/PRECIOS_2026_AUDITORIA.xlsx" --extraer
+      --base "$BASE" --extraer
   echo "== fin $(date) (código de salida $?)"
 } >> "$LOG" 2>&1
