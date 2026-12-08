@@ -145,6 +145,13 @@ def _cmd_panorama_granular(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_tablero(a: argparse.Namespace) -> int:
+    from .tablero import correr
+
+    correr(Path(a.precios), a.anio, Path(a.panorama) if a.panorama else None)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dpcol", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -225,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     pg.add_argument("--anio", type=int, required=True)
     pg.add_argument("--base", required=True, help="Base ampliada")
     pg.set_defaults(func=_cmd_panorama_granular)
+
+    tb = sub.add_parser("tablero", help="Agregados del tablero (estado del precio y régimen de las públicas)")
+    tb.add_argument("--precios", required=True)
+    tb.add_argument("--anio", type=int, required=True)
+    tb.add_argument("--panorama", help="CSV del panorama granular (por defecto 03_SALIDAS/<año>/panorama_granular_<año>.csv)")
+    tb.set_defaults(func=_cmd_tablero)
 
     a = ap.parse_args(argv)
     return a.func(a)
